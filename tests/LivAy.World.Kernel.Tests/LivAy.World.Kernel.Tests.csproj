@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LivAy.World.Kernel.Tests</RootNamespace>
+    <!-- NuGet 비의존 자체 하네스 (오프라인 CI 대응). xunit 전환은 피드 접근 확보 후. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LivAy.World.Kernel\LivAy.World.Kernel.csproj" />
+    <ProjectReference Include="..\..\src\LivAy.World.View.Headless\LivAy.World.View.Headless.csproj" />
+  </ItemGroup>
+
+</Project>

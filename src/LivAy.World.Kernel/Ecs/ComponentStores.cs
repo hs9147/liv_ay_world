@@ -1,0 +1,58 @@
+using System;
+using System.Collections.Generic;
+
+namespace LivAy.World.Kernel.Ecs
+{
+    /// <summary>
+    /// 타입별 스토어 컬렉션. 해시·직렬화 순회는 SchemaName 사전순으로 고정한다.
+    /// </summary>
+    public sealed class ComponentStores
+    {
+        private readonly SortedDictionary<string, IComponentStore> _byName =
+            new SortedDictionary<string, IComponentStore>(StringComparer.Ordinal);
+        private readonly Dictionary<Type, IComponentStore> _byType =
+            new Dictionary<Type, IComponentStore>();
+
+        public ComponentStore<T> Register<T>() where T : class, IComponent
+        {
+            var store = new ComponentStore<T>();
+            if (_byName.ContainsKey(store.SchemaName))
+                throw new InvalidOperationException($"duplicate component schema: {store.SchemaName}");
+            _byName.Add(store.SchemaName, store);
+            _byType.Add(typeof(T), store);
+            return store;
+        }
+
+        public ComponentStore<T> Store<T>() where T : class, IComponent
+        {
+            if (!_byType.TryGetValue(typeof(T), out var store))
+                throw new InvalidOperationException($"unregistered component: {typeof(T).Name}");
+            return (ComponentStore<T>)store;
+        }
+
+        public IComponentStore StoreByName(string schemaName)
+        {
+            if (!_byName.TryGetValue(schemaName, out var store))
+                throw new InvalidOperationException($"unregistered component schema: {schemaName}");
+            return store;
+        }
+
+        public bool HasSchema(string schemaName) => _byName.ContainsKey(schemaName);
+
+        public IComponentStore StoreFor(IComponent component)
+        {
+            if (!_byType.TryGetValue(component.GetType(), out var store))
+                throw new InvalidOperationException($"unregistered component: {component.GetType().Name}");
+            return store;
+        }
+
+        /// <summary>SchemaName 사전순 고정 순회.</summary>
+        public IEnumerable<IComponentStore> Ordered() => _byName.Values;
+
+        public void RemoveAll(EntityId id)
+        {
+            foreach (var store in _byName.Values)
+                store.Remove(id);
+        }
+    }
+}

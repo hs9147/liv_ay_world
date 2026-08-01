@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using LivAy.World.Kernel.Ecs;
+using LivAy.World.Kernel.Events;
+using LivAy.World.Kernel.WorldModel;
+
+namespace LivAy.World.Kernel.Commands
+{
+    public enum ActorKind { User = 0, AiAgent = 1, Plugin = 2, Test = 3, System = 4 }
+
+    public readonly struct ActorRef
+    {
+        public readonly ActorKind Kind;
+        public readonly string Id;
+
+        public ActorRef(ActorKind kind, string id) { Kind = kind; Id = id; }
+
+        public override string ToString() => $"{Kind}:{Id}";
+    }
+
+    /// <summary>호출 주체의 컨텍스트. 권한·예산 집행은 후속 단계에서 이 타입에 얹는다.</summary>
+    public sealed class ExecScope
+    {
+        public ActorRef Actor { get; }
+        public string TraceId { get; }
+
+        public ExecScope(ActorRef actor, string traceId)
+        {
+            Actor = actor;
+            TraceId = traceId;
+        }
+    }
+
+    public sealed class CommandEnvelope
+    {
+        public string CommandId = "";
+        public string Type = "";
+        public ActorRef Source;
+        /// <summary>실행된 Tick. CommandBus가 실행 시점에 기록한다.</summary>
+        public long Tick;
+        public object Payload = null!;
+    }
+
+    public enum CommandStatus { Success = 0, Rejected = 1 }
+
+    /// <summary>구조화된 오류 코드 (schemas/error-codes.json과 동기 유지).</summary>
+    public static class ErrorCodes
+    {
+        public const string UnknownCommand = "UNKNOWN_COMMAND";
+        public const string InvalidArgs = "INVALID_ARGS";
+        public const string RegionNotFound = "REGION_NOT_FOUND";
+        public const string OutOfBounds = "OUT_OF_BOUNDS";
+        public const string TileBlocked = "TILE_BLOCKED";
+        public const string EntityNotFound = "ENTITY_NOT_FOUND";
+        public const string MissingComponent = "MISSING_COMPONENT";
+    }
+
+    public sealed class CommandResult
+    {
+        public string CommandId = "";
+        public CommandStatus Status;
+        public string? ErrorCode;
+        public string? Message;
+        public List<EntityId> CreatedEntities = new List<EntityId>();
+
+        public static CommandResult Ok(string commandId) =>
+            new CommandResult { CommandId = commandId, Status = CommandStatus.Success };
+
+        public static CommandResult Fail(string commandId, string errorCode, string message) =>
+            new CommandResult
+            {
+                CommandId = commandId,
+                Status = CommandStatus.Rejected,
+                ErrorCode = errorCode,
+                Message = message,
+            };
+    }
+
+    public sealed class CommandContext
+    {
+        public WorldState World { get; }
+        public EventBus Events { get; }
+        public ExecScope Scope { get; }
+
+        public CommandContext(WorldState world, EventBus events, ExecScope scope)
+        {
+            World = world;
+            Events = events;
+            Scope = scope;
+        }
+    }
+
+    /// <summary>
+    /// Command는 상속이 아닌 Descriptor 등록 방식 (D-04) — Plugin이 Kernel 재컴파일 없이 추가한다.
+    /// Validate가 null 아닌 오류를 반환하면 Execute는 호출되지 않는다.
+    /// </summary>
+    public sealed class CommandDescriptor
+    {
+        public string Type { get; }
+        public Func<CommandContext, object, (string Code, string Message)?> Validate { get; }
+        public Action<CommandContext, object, CommandResult> Execute { get; }
+
+        public CommandDescriptor(
+            string type,
+            Func<CommandContext, object, (string Code, string Message)?> validate,
+            Action<CommandContext, object, CommandResult> execute)
+        {
+            Type = type;
+            Validate = validate;
+            Execute = execute;
+        }
+    }
+
+    public sealed class CommandRegistry
+    {
+        private readonly Dictionary<string, CommandDescriptor> _descriptors =
+            new Dictionary<string, CommandDescriptor>(StringComparer.Ordinal);
+
+        public void Register(CommandDescriptor descriptor)
+        {
+            if (_descriptors.ContainsKey(descriptor.Type))
+                throw new InvalidOperationException($"duplicate command type: {descriptor.Type}");
+            _descriptors.Add(descriptor.Type, descriptor);
+        }
+
+        public CommandDescriptor? Resolve(string type) =>
+            _descriptors.TryGetValue(type, out var d) ? d : null;
+    }
+}
