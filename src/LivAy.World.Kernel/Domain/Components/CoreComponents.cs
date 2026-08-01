@@ -22,6 +22,11 @@ namespace LivAy.World.Kernel.Domain.Components
             h.Add(RotationMilliDeg);
             h.Add(Scale.X.Raw); h.Add(Scale.Y.Raw);
         }
+
+        public IComponent Clone() => new SpatialTransform
+        {
+            Position = Position, Z = Z, RotationMilliDeg = RotationMilliDeg, Scale = Scale,
+        };
     }
 
     /// <summary>논리 그리드 좌표. Region 소속을 포함한다.</summary>
@@ -36,6 +41,8 @@ namespace LivAy.World.Kernel.Domain.Components
             h.Add(RegionId);
             h.Add(Value.X); h.Add(Value.Y);
         }
+
+        public IComponent Clone() => new GridPosition { RegionId = RegionId, Value = Value };
     }
 
     /// <summary>표현 자산의 논리 참조. 실제 자산 해석은 View의 Asset Profile 소관.</summary>
@@ -45,6 +52,8 @@ namespace LivAy.World.Kernel.Domain.Components
         public string AssetId = "";
 
         public void HashInto(StateHasher h) => h.Add(AssetId);
+
+        public IComponent Clone() => new VisualRef { AssetId = AssetId };
     }
 
     public enum CollisionKind { Box = 0, Circle = 1 }
@@ -62,6 +71,8 @@ namespace LivAy.World.Kernel.Domain.Components
             h.Add((int)Kind);
             h.Add(Width.Raw); h.Add(Height.Raw);
         }
+
+        public IComponent Clone() => new CollisionShape { Kind = Kind, Width = Width, Height = Height };
     }
 
     /// <summary>
@@ -82,6 +93,12 @@ namespace LivAy.World.Kernel.Domain.Components
             h.Add(HasTarget);
             h.Add(Target.X); h.Add(Target.Y);
         }
+
+        public IComponent Clone() => new Movement
+        {
+            MilliTilesPerTick = MilliTilesPerTick, AccumMilli = AccumMilli,
+            HasTarget = HasTarget, Target = Target,
+        };
     }
 
     /// <summary>검색·규칙용 태그. 소유측이 정렬 삽입을 유지한다(해시는 저장 순서를 따른다).</summary>
@@ -96,6 +113,8 @@ namespace LivAy.World.Kernel.Domain.Components
             for (int i = 0; i < Values.Count; i++)
                 h.Add(Values[i]);
         }
+
+        public IComponent Clone() => new Tags { Values = new List<string>(Values) };
     }
 
     /// <summary>임시 객체 수명(Tick). 0 도달 시 LifetimeSystem이 제거한다(후속 구현).</summary>
@@ -105,6 +124,8 @@ namespace LivAy.World.Kernel.Domain.Components
         public int RemainingTicks;
 
         public void HashInto(StateHasher h) => h.Add(RemainingTicks);
+
+        public IComponent Clone() => new Lifetime { RemainingTicks = RemainingTicks };
     }
 
     /// <summary>생성자·플러그인·플레이어 소유권.</summary>
@@ -118,6 +139,8 @@ namespace LivAy.World.Kernel.Domain.Components
         {
             h.Add(OwnerType); h.Add(OwnerId);
         }
+
+        public IComponent Clone() => new Ownership { OwnerType = OwnerType, OwnerId = OwnerId };
     }
 
     /// <summary>저장 대상 여부.</summary>
@@ -127,5 +150,7 @@ namespace LivAy.World.Kernel.Domain.Components
         public bool Save = true;
 
         public void HashInto(StateHasher h) => h.Add(Save);
+
+        public IComponent Clone() => new Persistence { Save = Save };
     }
 }

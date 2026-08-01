@@ -16,6 +16,8 @@ namespace LivAy.World.Kernel.Ecs
         bool Remove(EntityId id);
         /// <summary>EntityId 오름차순 고정 순회 (KR-4).</summary>
         IEnumerable<KeyValuePair<EntityId, IComponent>> OrderedBoxed();
+        /// <summary>동일 타입의 빈 스토어 (WorldState.Clone용).</summary>
+        IComponentStore CreateEmpty();
     }
 
     public sealed class ComponentStore<T> : IComponentStore where T : class, IComponent
@@ -56,6 +58,7 @@ namespace LivAy.World.Kernel.Ecs
         public IEnumerable<KeyValuePair<EntityId, T>> Ordered() => _data;
 
         // IComponentStore
+        IComponentStore IComponentStore.CreateEmpty() => new ComponentStore<T>();
         IComponent IComponentStore.GetBoxed(EntityId id) => Get(id);
         void IComponentStore.SetBoxed(EntityId id, IComponent component) => Set(id, (T)component);
 

@@ -53,6 +53,12 @@ namespace LivAy.World.Kernel.Commands
         public const string TileBlocked = "TILE_BLOCKED";
         public const string EntityNotFound = "ENTITY_NOT_FOUND";
         public const string MissingComponent = "MISSING_COMPONENT";
+        public const string TxRequired = "TX_REQUIRED";
+        public const string TxNotFound = "TX_NOT_FOUND";
+        public const string TxAlreadyActive = "TX_ALREADY_ACTIVE";
+        public const string EditModeRequired = "EDIT_MODE_REQUIRED";
+        public const string WorldInEditMode = "WORLD_IN_EDIT_MODE";
+        public const string ValidationFailed = "VALIDATION_FAILED";
     }
 
     public sealed class CommandResult
@@ -97,15 +103,19 @@ namespace LivAy.World.Kernel.Commands
     public sealed class CommandDescriptor
     {
         public string Type { get; }
+        /// <summary>쓰기 Command 여부. ai_agent의 쓰기는 Staging(Transaction)에서만 허용 (D-06).</summary>
+        public bool IsWrite { get; }
         public Func<CommandContext, object, (string Code, string Message)?> Validate { get; }
         public Action<CommandContext, object, CommandResult> Execute { get; }
 
         public CommandDescriptor(
             string type,
             Func<CommandContext, object, (string Code, string Message)?> validate,
-            Action<CommandContext, object, CommandResult> execute)
+            Action<CommandContext, object, CommandResult> execute,
+            bool isWrite = true)
         {
             Type = type;
+            IsWrite = isWrite;
             Validate = validate;
             Execute = execute;
         }

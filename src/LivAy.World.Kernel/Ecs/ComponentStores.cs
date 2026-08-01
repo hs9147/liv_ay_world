@@ -16,11 +16,17 @@ namespace LivAy.World.Kernel.Ecs
         public ComponentStore<T> Register<T>() where T : class, IComponent
         {
             var store = new ComponentStore<T>();
+            AddExisting(store);
+            return store;
+        }
+
+        /// <summary>WorldState.Clone이 복제 스토어를 등록할 때 사용.</summary>
+        internal void AddExisting(IComponentStore store)
+        {
             if (_byName.ContainsKey(store.SchemaName))
                 throw new InvalidOperationException($"duplicate component schema: {store.SchemaName}");
             _byName.Add(store.SchemaName, store);
-            _byType.Add(typeof(T), store);
-            return store;
+            _byType.Add(store.ComponentType, store);
         }
 
         public ComponentStore<T> Store<T>() where T : class, IComponent

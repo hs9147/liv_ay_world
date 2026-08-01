@@ -23,6 +23,11 @@ public static class Program
         ("Snapshot 왕복 Hash 일치", SnapshotRoundtrip),
         ("직렬화 CommandLog Replay Hash 일치", ReplayFromSerializedLog),
         ("스키마-코드 정합성 (D-08)", SchemaCodeConsistency),
+        ("TX: Edit 모드·중첩·플레이어 게이트", TxModeGates),
+        ("TX: Agent 쓰기 Staging 강제 (D-06)", TxAgentWriteGate),
+        ("TX: Commit — 교체·ChangeSet·이력 승계", TxCommit),
+        ("TX: Rollback — Live 무변경", TxRollback),
+        ("TX: Validation 실패 시 Commit 거절", TxCommitValidationGate),
     };
 
     public static int Main()
@@ -309,6 +314,149 @@ public static class Program
         // 5. 전체 JSON 파싱 가능
         foreach (var f in Directory.GetFiles(schemas, "*.json", SearchOption.AllDirectories))
             True(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(f)) != null, $"unparsable: {f}");
+    }
+
+    // ── Transaction (ADR-016) ──
+
+    private static LivAy.World.Kernel.Transactions.WorldHost CreateHost() =>
+        new(VerifySlice.CreateSliceRuntime());
+
+    private static ExecScope AgentScope() =>
+        new(new ActorRef(ActorKind.AiAgent, "test-agent"), "trace-tx");
+
+    private static CommandEnvelope SpawnCmd(string id, int x, int y) => new()
+    {
+        CommandId = id,
+        Type = CoreCommands.SpawnEntity,
+        Source = new ActorRef(ActorKind.AiAgent, "test-agent"),
+        Payload = new SpawnEntityPayload
+        {
+            RegionId = "main",
+            Pos = new GridPos(x, y),
+            Components = { new Movement() },
+        },
+    };
+
+    private static void TxModeGates()
+    {
+        var host = CreateHost();
+
+        // Play 모드에서 begin → EDIT_MODE_REQUIRED
+        var denied = host.Begin();
+        Eq(ErrorCodes.EditModeRequired, denied.ErrorCode, "begin in play");
+
+        // Edit 전환 후 begin 성공, 중첩 begin → TX_ALREADY_ACTIVE
+        host.EnterEditMode();
+        var begin = host.Begin();
+        True(begin.Ok, "begin in edit");
+        Eq(ErrorCodes.TxAlreadyActive, host.Begin().ErrorCode, "nested begin");
+
+        // Edit 중 플레이어 Command → WORLD_IN_EDIT_MODE
+        var player = host.SubmitPlayCommand(SpawnCmd("p1", 1, 1),
+            new ExecScope(new ActorRef(ActorKind.User, "u"), "trace-p"));
+        Eq(ErrorCodes.WorldInEditMode, player.ErrorCode, "player cmd in edit");
+
+        // Tx 활성 중 Play 복귀 거절
+        Eq(ErrorCodes.TxAlreadyActive, host.EnterPlayMode().ErrorCode, "play with active tx");
+
+        host.Rollback(begin.Tx!);
+        True(host.EnterPlayMode().Ok, "play after rollback");
+    }
+
+    private static void TxAgentWriteGate()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+
+        // Live Bus에 직접 agent 쓰기 → TX_REQUIRED
+        Eq(ErrorCodes.TxRequired, host.Live.Bus.Execute(SpawnCmd("a1", 1, 1), scope).ErrorCode,
+            "agent write on live");
+
+        // Staging에서는 허용
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+        Eq(CommandStatus.Success, tx.Staging.Bus.Execute(SpawnCmd("a2", 1, 1), scope).Status,
+            "agent write on staging");
+        host.Rollback(tx);
+    }
+
+    private static void TxCommit()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        int liveEntitiesBefore = host.Live.World.Entities.AliveCount;
+        var tx = host.Begin().Tx!;
+
+        var spawn = tx.Staging.Bus.Execute(SpawnCmd("c1", 3, 3), scope);
+        var entity = spawn.CreatedEntities[0];
+        tx.Staging.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "c2",
+            Type = CoreCommands.SetGlobal,
+            Source = scope.Actor,
+            Payload = new SetGlobalPayload { Key = "story.flag.done", Value = "true" },
+        }, scope);
+        tx.Staging.Simulator.RunTicks(2);   // Fast Simulation
+
+        ulong stagingHash = tx.Staging.World.ComputeStateHash();
+        var commit = host.Commit(tx);
+
+        True(commit.Committed, $"commit: {commit.ErrorCode}");
+        Eq(stagingHash, host.Live.World.ComputeStateHash(), "live == staging after commit");
+        Eq(liveEntitiesBefore + 1, host.Live.World.Entities.AliveCount, "entity count");
+        True(host.ActiveTx == null, "tx cleared");
+        True(commit.Changes!.Created.Contains(entity), "changeset created");
+        True(commit.Changes.ChangedGlobalKeys.Contains("story.flag.done"), "changeset globals");
+        Eq(2, host.Live.Bus.ExecutedLog.Count, "command log 승계 (spawn + set_global)");
+
+        // Commit 후 Live는 다시 비스테이징 — agent 쓰기 차단
+        Eq(ErrorCodes.TxRequired, host.Live.Bus.Execute(SpawnCmd("c3", 5, 5), scope).ErrorCode,
+            "live after promote is non-staging");
+    }
+
+    private static void TxRollback()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        ulong before = host.Live.World.ComputeStateHash();
+        var tx = host.Begin().Tx!;
+        tx.Staging.Bus.Execute(SpawnCmd("r1", 2, 2), scope);
+        tx.Staging.Simulator.RunTicks(5);
+
+        True(host.Rollback(tx), "rollback ok");
+        Eq(before, host.Live.World.ComputeStateHash(), "live unchanged");
+        True(host.ActiveTx == null, "tx cleared");
+        True(!host.Rollback(tx), "double rollback rejected");
+    }
+
+    private static void TxCommitValidationGate()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        ulong before = host.Live.World.ComputeStateHash();
+        var tx = host.Begin().Tx!;
+        var spawn = tx.Staging.Bus.Execute(SpawnCmd("v1", 2, 2), scope);
+
+        // Command 검증을 우회한 불량 상태 주입: 차단 셀 (10,8) 점유
+        tx.Staging.World.Components.Store<GridPosition>()
+            .Get(spawn.CreatedEntities[0]).Value = new GridPos(10, 8);
+
+        var commit = host.Commit(tx);
+        Eq(ErrorCodes.ValidationFailed, commit.ErrorCode, "commit rejected");
+        True(!commit.Committed && commit.Validation != null && !commit.Validation.Passed,
+            "validation report attached");
+        Eq(ErrorCodes.TileBlocked, commit.Validation!.Issues[0].Code, "issue code");
+        Eq(before, host.Live.World.ComputeStateHash(), "live unchanged after rejected commit");
+
+        // Tx는 유지 — Harness가 rollback 결정 (설계서)
+        True(host.ActiveTx != null, "tx still active");
+        host.Rollback(tx);
     }
 
     private static string FindRepoRoot()

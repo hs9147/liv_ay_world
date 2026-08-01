@@ -41,13 +41,16 @@ namespace LivAy.World.Kernel.Bootstrap
         public static KernelRuntime Create(WorldMeta meta) =>
             CreateAround(CreateCoreWorld(meta));
 
-        /// <summary>기존 WorldState(예: Snapshot 복원본) 주위에 런타임을 조립한다.</summary>
-        public static KernelRuntime CreateAround(WorldState world)
+        /// <summary>
+        /// 기존 WorldState(예: Snapshot 복원본) 주위에 런타임을 조립한다.
+        /// isStaging=true면 ai_agent 쓰기가 허용된다 (Transaction 내부 — D-06).
+        /// </summary>
+        public static KernelRuntime CreateAround(WorldState world, bool isStaging = false)
         {
             var events = new EventBus(world);
             var registry = new CommandRegistry();
             CoreCommands.Register(registry);
-            var bus = new CommandBus(registry, world, events);
+            var bus = new CommandBus(registry, world, events, isStaging);
             var simulator = new Simulator(world, bus, events);
             simulator.AddSystem(new MovementSystem());
             return new KernelRuntime(world, events, registry, bus, simulator);

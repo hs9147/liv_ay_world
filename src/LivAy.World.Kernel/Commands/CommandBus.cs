@@ -14,16 +14,23 @@ namespace LivAy.World.Kernel.Commands
         private readonly CommandRegistry _registry;
         private readonly WorldState _world;
         private readonly EventBus _events;
+        private readonly bool _isStaging;
         private readonly List<CommandEnvelope> _executedLog = new List<CommandEnvelope>();
 
         public IReadOnlyList<CommandEnvelope> ExecutedLog => _executedLog;
 
-        public CommandBus(CommandRegistry registry, WorldState world, EventBus events)
+        public CommandBus(CommandRegistry registry, WorldState world, EventBus events,
+            bool isStaging = false)
         {
             _registry = registry;
             _world = world;
             _events = events;
+            _isStaging = isStaging;
         }
+
+        /// <summary>Commit 승격 시 이전 런타임의 이력을 승계한다 (Replay 연속성).</summary>
+        internal void ImportExecutedLog(IEnumerable<CommandEnvelope> log) =>
+            _executedLog.AddRange(log);
 
         public CommandResult Execute(CommandEnvelope envelope, ExecScope scope)
         {
@@ -31,6 +38,11 @@ namespace LivAy.World.Kernel.Commands
             if (descriptor == null)
                 return CommandResult.Fail(envelope.CommandId, ErrorCodes.UnknownCommand,
                     $"unknown command type: {envelope.Type}");
+
+            // D-06: Agent 쓰기는 Staging(Transaction) 안에서만
+            if (descriptor.IsWrite && scope.Actor.Kind == ActorKind.AiAgent && !_isStaging)
+                return CommandResult.Fail(envelope.CommandId, ErrorCodes.TxRequired,
+                    "ai_agent의 쓰기 Command는 Transaction(Staging)에서만 실행된다");
 
             envelope.Tick = _world.Tick;
             var ctx = new CommandContext(_world, _events, scope);

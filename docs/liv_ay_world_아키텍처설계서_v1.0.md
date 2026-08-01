@@ -325,11 +325,13 @@ public sealed class WorldHost      // 프로세스 내 월드 1개의 소유자
 public sealed class TransactionManager
 {
     // Edit 모드에서만 허용. 중첩 시 TX_ALREADY_ACTIVE.
-    // Staging = Live의 Snapshot 직렬화 → 역직렬화 사본 (깊은 복사의 정합성 보장,
-    //           1k entity 규모에서 수십 ms — 성능 목표 내. 최적화는 측정 후.)
+    // Staging = 커널 딥 클론(IComponent.Clone) + begin 시 StateHash 동등성 검증.
+    // (D-05 개정: 직렬화 왕복은 10k entity에서 735ms로 K-3 예산 초과 — 클론은 77ms.
+    //  클론 정합성은 해시 검증이 런타임에 보증한다.)
     public TransactionHandle Begin(WorldHost host);
 
-    // Staging에서 실행된 Command/Event 로그가 곧 ChangeSet의 원천.
+    // ChangeSet은 Live↔Staging의 정렬 순회 diff로 계산한다 (D-05 개정:
+    // 이벤트 링버퍼가 유한하여 로그 유래 방식은 장기 Simulation에서 변경 누락 위험).
     public ChangeSet BuildChangeSet(TransactionHandle tx);
 
     // Commit: (1) Staging에 대해 Validation 최종 실행 (Error 있으면 거절)
@@ -782,7 +784,7 @@ WorldSpec 로드 → grid2d 월드 생성 → spawn_entity/move_entity Command
 | D-02 | Fx = long 기반 1/1000 고정소수점, Kernel에서 float 금지 | ADR-015 구체화 |
 | D-03 | ECS는 SparseSet 사전 기반, 아키타입 미채택 | 성능 목표 대비 과설계 회피 |
 | D-04 | Command는 상속이 아닌 Descriptor 등록 | Plugin의 무재컴파일 확장 |
-| D-05 | Staging = Snapshot 직렬화 사본, ChangeSet = Staging 로그 유래 | ADR-016 구체화, diff 계산 회피 |
+| D-05 | Staging = 커널 딥 클론 + StateHash 동등성 검증 (개정: 직렬화 왕복은 K-3 측정 735ms로 예산 초과 → 클론 77ms). ChangeSet = 정렬 순회 diff (개정: 로그 유래는 이벤트 링버퍼 유한으로 누락 위험) | ADR-016 구체화, 성능가이드라인 §6 절차 적용 |
 | D-06 | Agent 쓰기 Command는 Tx 필수 (TX_REQUIRED) | 하네싱 정책의 커널 수준 강제 |
 | D-07 | MCP는 인프로세스 우선, 와이어 계약만 MCP 형태 유지 | ADR-014 + 후속 분리 여지 |
 | D-08 | 스키마 파일이 원본, 코드 기동 시 대조 | 문서-코드 드리프트 차단 |

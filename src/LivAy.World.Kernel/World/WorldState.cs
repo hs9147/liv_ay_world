@@ -43,6 +43,51 @@ namespace LivAy.World.Kernel.WorldModel
             EventSeq = eventSeq;
         }
 
+        /// <summary>
+        /// Staging 생성용 딥 클론 (D-05 개정: 직렬화 왕복은 K-3 예산 초과 — 측정 근거).
+        /// 정합성은 호출측(WorldHost.Begin)의 StateHash 동등성 검증으로 보증한다.
+        /// Event 이력은 파생 로그이므로 복제하지 않는다.
+        /// </summary>
+        public WorldState Clone()
+        {
+            var meta = new WorldMeta
+            {
+                WorldId = Meta.WorldId,
+                Mode = Meta.Mode,
+                Seed = Meta.Seed,
+                SchemaVersion = Meta.SchemaVersion,
+                RuntimeVersion = Meta.RuntimeVersion,
+            };
+            var clone = new WorldState(meta);
+            clone.RestoreCounters(Tick, EventSeq);
+
+            foreach (var (id, state, inc) in Rng.Export())
+                clone.Rng.Import(id, state, inc);
+
+            var (generations, alive, free) = Entities.Export();
+            clone.Entities.Import(generations, alive, free);
+
+            foreach (var store in Components.Ordered())
+            {
+                var target = store.CreateEmpty();
+                foreach (var kv in store.OrderedBoxed())
+                    target.SetBoxed(kv.Key, kv.Value.Clone());
+                clone.Components.AddExisting(target);
+            }
+
+            foreach (var kv in Regions)
+            {
+                var region = new Region(kv.Value.RegionId, kv.Value.Width, kv.Value.Height);
+                region.ImportCollision(kv.Value.ExportCollision());
+                clone.Regions.Add(kv.Key, region);
+            }
+
+            foreach (var kv in Globals)
+                clone.Globals[kv.Key] = kv.Value;
+
+            return clone;
+        }
+
         public Region GetRegion(string regionId)
         {
             if (!Regions.TryGetValue(regionId, out var region))

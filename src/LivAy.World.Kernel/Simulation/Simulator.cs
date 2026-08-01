@@ -38,6 +38,7 @@ namespace LivAy.World.Kernel.Simulation
         private readonly List<CommandResult> _lastTickResults = new List<CommandResult>();
 
         public IReadOnlyList<CommandResult> LastTickResults => _lastTickResults;
+        public int PendingCommandCount => _tickQueue.Count;
 
         public Simulator(WorldState world, CommandBus bus, EventBus events)
         {

@@ -15,6 +15,8 @@ public static class Bench
 {
     private const double BudgetTickMs = 5.0;      // K-1
     private const double BudgetCommandMs = 1.0;   // K-2
+    private const double BudgetTxBeginMs = 100.0; // K-3
+    private const double BudgetTxCommitMs = 500.0;// K-4
     private const double BudgetHashMs = 10.0;     // K-8
 
     public static int Run()
@@ -55,6 +57,42 @@ public static class Bench
             }
             sw.Stop();
             pass &= Report("K-2 command(spawn)", sw.Elapsed.TotalMilliseconds / n, BudgetCommandMs);
+        }
+
+        // ── K-3/K-4: transaction.begin / commit (10k entity, ADR-016) ──
+        {
+            var rt = CreateWorld(512, 512, entityCount: 10_000, withTargets: false);
+            var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+            host.EnterEditMode();
+            var scope = new ExecScope(new ActorRef(ActorKind.AiAgent, "bench"), "trace-bench");
+
+            double beginMs = MeasureMedian(3, () =>
+            {
+                var begin = host.Begin();
+                if (!begin.Ok) throw new InvalidOperationException($"begin failed: {begin.ErrorCode}");
+                host.Rollback(begin.Tx!);
+            });
+            pass &= Report("K-3 tx.begin(10k)", beginMs, BudgetTxBeginMs);
+
+            double commitMs = MeasureMedian(3, () =>
+            {
+                var begin = host.Begin();
+                begin.Tx!.Staging.Bus.Execute(new CommandEnvelope
+                {
+                    CommandId = "bc",
+                    Type = CoreCommands.SpawnEntity,
+                    Source = scope.Actor,
+                    Payload = new SpawnEntityPayload
+                    {
+                        RegionId = "main",
+                        Pos = new GridPos(0, 0),
+                        Components = { new Movement() },
+                    },
+                }, scope);
+                var commit = host.Commit(begin.Tx!);
+                if (!commit.Committed) throw new InvalidOperationException($"commit failed: {commit.ErrorCode}");
+            });
+            pass &= Report("K-4 tx.commit(10k)", commitMs, BudgetTxCommitMs);
         }
 
         // ── K-8: StateHash (10k entity) ──
