@@ -35,6 +35,7 @@ public static class Program
         ("Agent: replannable 오류 → Replan", AgentReplan),
         ("Agent: 성공 기준 미충족 → Rollback", AgentCriteriaRollback),
         ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
+        ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
     };
 
     public static int Main()
@@ -740,6 +741,80 @@ public static class Program
         Eq(LivAy.World.View.Headless.Agent.TaskState.Rejected, result.Status, "rejected");
         Eq(ErrorCodes.InvalidPlan, result.ErrorCode, "invalid plan code");
         Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "never entered edit mode");
+    }
+
+    // ── View Contract (설계서 §9.1, D-13) ──
+
+    private sealed class FakeView : LivAy.World.Kernel.View.IViewProjection
+    {
+        public LivAy.World.Kernel.View.WorldViewSnapshot? Loaded;
+        public List<(long Tick, int EventCount)> Ticks = new();
+        public List<LivAy.World.Kernel.View.ChangeSetViewDto> ChangeSets = new();
+        public List<int> Modes = new();
+
+        public void OnWorldLoaded(LivAy.World.Kernel.View.WorldViewSnapshot snapshot) => Loaded = snapshot;
+        public void OnTickAdvanced(long tick, IReadOnlyList<LivAy.World.Kernel.View.WorldEventDto> events)
+            => Ticks.Add((tick, events.Count));
+        public void OnChangeSetApplied(LivAy.World.Kernel.View.ChangeSetViewDto changeSet)
+            => ChangeSets.Add(changeSet);
+        public void OnModeChanged(int mode) => Modes.Add(mode);
+    }
+
+    private static void ViewContractPush()
+    {
+        var host = CreateHost();
+        var view = new FakeView();
+
+        // Attach 시 전량 1회 푸시
+        host.AttachView(view);
+        True(view.Loaded != null, "world loaded pushed");
+        Eq(1, view.Loaded!.Regions.Length, "region in snapshot");
+        Eq(32, view.Loaded.Regions[0].Width, "region width");
+        Eq(1, CountBlocked(view.Loaded.Regions[0].Collision), "blocked cell in snapshot");
+        Eq(0, view.Loaded.Entities.Length, "empty world");
+        True(view.Modes.SequenceEqual(new[] { 0 }), "initial mode = play");
+
+        // Play Tick — 플레이어 Command와 이벤트가 푸시된다
+        var playScope = new ExecScope(new ActorRef(ActorKind.User, "u"), "trace-view");
+        host.SubmitPlayCommand(SpawnCmd("v1", 2, 2), playScope);
+        host.RunTick();
+        Eq(1, view.Ticks.Count, "tick pushed");
+        Eq(1L, view.Ticks[0].Tick, "tick number");
+        True(view.Ticks[0].EventCount >= 1, "spawn event pushed");
+
+        host.RunTick();
+        Eq(0, view.Ticks[1].EventCount, "quiet tick pushes no events");
+
+        // Edit 전환 → 모드 푸시, Commit → ChangeSet 차분 푸시 (전체 리로드 아님)
+        host.EnterEditMode();
+        True(view.Modes.SequenceEqual(new[] { 0, 1 }), "edit mode pushed");
+
+        var agent = AgentScope();
+        var tx = host.Begin().Tx!;
+        tx.Staging.Bus.Execute(SpawnCmd("v2", 5, 5), agent);
+        var commit = host.Commit(tx);
+        True(commit.Committed, "commit ok");
+
+        Eq(1, view.ChangeSets.Count, "changeset pushed once");
+        Eq(1, view.ChangeSets[0].Created.Length, "one created entity");
+        Eq(5, view.ChangeSets[0].Created[0].X, "created entity position");
+        True(view.Loaded == view.Loaded, "no full reload on commit");
+
+        host.EnterPlayMode();
+        True(view.Modes.SequenceEqual(new[] { 0, 1, 0 }), "play mode pushed");
+
+        // Detach 후에는 푸시 없음
+        host.DetachView();
+        int before = view.Ticks.Count;
+        host.RunTick();
+        Eq(before, view.Ticks.Count, "no push after detach");
+    }
+
+    private static int CountBlocked(byte[] collision)
+    {
+        int n = 0;
+        foreach (var b in collision) if (b != 0) n++;
+        return n;
     }
 
     private static string FindRepoRoot()

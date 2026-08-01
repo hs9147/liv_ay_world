@@ -42,6 +42,8 @@ dotnet run --project tests/LivAy.World.Kernel.Tests -c Release
 ```text
 schemas/                        Phase 0 계약 정본 — WorldSpec·Component·Command·Event,
                                 MCP Tool 14개, WorldTask/Intent/Plan, Story Adapter, A2A(예약)
+unity/LivAyWorld2D/             Unity 2D View (로컬 실행 — docs/unity-local-setup.md)
+tools/unity-compile-check/      Unity 없이 View 코드 컴파일 검증 (스텁 기반)
 src/LivAy.World.Kernel/         권위 커널 — ECS, Command, Transaction, Validation,
                                 공간 서비스, Application Service. 외부 의존성 0
 src/LivAy.World.View.Headless/  CLI + MCP Tool 14개 + Agent Harness + 코덱

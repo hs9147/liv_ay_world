@@ -1,0 +1,16 @@
+{
+  "name": "LivAyWorld.View",
+  "rootNamespace": "LivAy.World.View.Unity2D",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "LivAy.World.Kernel.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

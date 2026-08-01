@@ -1,3 +1,14 @@
 bin/
 obj/
 *.user
+
+# Unity
+unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll
+unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll.meta
+unity/LivAyWorld2D/Library/
+unity/LivAyWorld2D/Temp/
+unity/LivAyWorld2D/Logs/
+unity/LivAyWorld2D/UserSettings/
+unity/LivAyWorld2D/Build/
+unity/LivAyWorld2D/*.csproj
+unity/LivAyWorld2D/*.sln

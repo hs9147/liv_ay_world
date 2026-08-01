@@ -1,0 +1,234 @@
+using System.Collections.Generic;
+using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Commands;
+using LivAy.World.Kernel.Domain.Components;
+using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.Transactions;
+using LivAy.World.Kernel.View;
+using LivAy.World.Kernel.WorldModel;
+using UnityEngine;
+using UnityEngine.Tilemaps;
+
+namespace LivAy.World.View.Unity2D
+{
+    /// <summary>
+    /// View Plane의 진입점 (설계서 §9.2). WorldHost 수명을 소유하고 Tick 레이트를
+    /// 결정한다 — 커널은 벽시계를 알지 않는다.
+    /// IViewProjection 구현: 커널로부터 단방향 푸시만 받는다 (D-13 가드레일 2).
+    /// </summary>
+    [DisallowMultipleComponent]
+    public sealed class WorldViewRoot : MonoBehaviour, IViewProjection
+    {
+        [Header("World")]
+        [Tooltip("데모 월드 크기 (타일)")]
+        public int Width = 24;
+        public int Height = 24;
+        public ulong Seed = 1234;
+
+        [Header("Simulation")]
+        [Range(1, 60)] public int TicksPerSecond = 15;
+        [Tooltip("화면 보간 속도 (타일/초). 논리 이동과 독립")]
+        public float InterpolationSpeed = 6f;
+
+        [Header("Scene refs")]
+        public Tilemap GroundTilemap;
+        public Tilemap BlockedTilemap;
+        public Transform EntityRoot;
+
+        public WorldHost Host { get; private set; }
+        public string CurrentRegionId { get; private set; } = "main";
+        public WorldMode Mode { get; private set; } = WorldMode.Play;
+        public long Tick { get; private set; }
+        public int VisibleEntityCount => _binder?.LiveCount ?? 0;
+        public string SelectedEntityId { get; private set; }
+
+        private EntityViewBinder _binder;
+        private TilemapSync _tilemap;
+        private float _tickAccumulator;
+        private int _cmdCounter;
+        private readonly List<string> _recentEvents = new List<string>();
+
+        public IReadOnlyList<string> RecentEvents => _recentEvents;
+
+        private void Awake()
+        {
+            _binder = new EntityViewBinder(EntityRoot != null ? EntityRoot : transform);
+            if (GroundTilemap != null && BlockedTilemap != null)
+                _tilemap = new TilemapSync(GroundTilemap, BlockedTilemap);
+
+            Host = BuildDemoHost();
+            Host.AttachView(this);   // Attach 시 전량 1회 푸시
+        }
+
+        private void OnDestroy() => Host?.DetachView();
+
+        private void Update()
+        {
+            if (Mode == WorldMode.Play)
+            {
+                _tickAccumulator += Time.deltaTime;
+                float tickInterval = 1f / TicksPerSecond;
+                // 프레임 드랍 시 몰아치기 방지 — 최대 3틱/프레임
+                int budget = 3;
+                while (_tickAccumulator >= tickInterval && budget-- > 0)
+                {
+                    _tickAccumulator -= tickInterval;
+                    Host.RunTick();
+                }
+            }
+            _binder.Interpolate(Time.deltaTime, InterpolationSpeed);
+        }
+
+        // ── IViewProjection (Kernel → View 단방향) ──
+
+        public void OnWorldLoaded(WorldViewSnapshot snapshot)
+        {
+            Tick = snapshot.Tick;
+            _binder.Clear();
+            foreach (var region in snapshot.Regions)
+            {
+                if (region.RegionId != CurrentRegionId)
+                    continue;
+                _tilemap?.Apply(region);
+            }
+            foreach (var entity in snapshot.Entities)
+                if (entity.RegionId == CurrentRegionId)
+                    _binder.Apply(entity);
+        }
+
+        public void OnTickAdvanced(long tick, IReadOnlyList<WorldEventDto> events)
+        {
+            Tick = tick;
+            for (int i = 0; i < events.Count; i++)
+            {
+                var e = events[i];
+                if (e.Type == "ENTITY_MOVED" || e.Type == "ENTITY_SPAWNED")
+                    RefreshEntity(e.Source);
+                else if (e.Type == "ENTITY_DESTROYED" && e.Source != null)
+                    _binder.Remove(e.Source);
+
+                _recentEvents.Add($"[{tick}] {e.Type} {e.Source}");
+            }
+            if (_recentEvents.Count > 40)
+                _recentEvents.RemoveRange(0, _recentEvents.Count - 40);
+        }
+
+        public void OnChangeSetApplied(ChangeSetViewDto changeSet)
+        {
+            foreach (var region in changeSet.ChangedRegions)
+                if (region.RegionId == CurrentRegionId)
+                    _tilemap?.Apply(region);
+            foreach (var entity in changeSet.Created)
+                if (entity.RegionId == CurrentRegionId)
+                    _binder.Apply(entity);
+            foreach (var entity in changeSet.Updated)
+                if (entity.RegionId == CurrentRegionId)
+                    _binder.Apply(entity);
+            foreach (var id in changeSet.Destroyed)
+                _binder.Remove(id);
+
+            _recentEvents.Add($"[commit] {changeSet.ChangeSetId} " +
+                $"+{changeSet.Created.Length} ~{changeSet.Updated.Length} -{changeSet.Destroyed.Length}");
+        }
+
+        public void OnModeChanged(int mode)
+        {
+            Mode = (WorldMode)mode;
+            _tickAccumulator = 0f;
+        }
+
+        // ── View → Kernel (Command 발행만) ──
+
+        public void Select(string entityId) => SelectedEntityId = entityId;
+
+        public string PickAt(Vector3 scenePos) => _binder.PickNearest(scenePos, 0.7f);
+
+        public CommandResult SubmitMove(string entityId, Vector2Int target)
+        {
+            if (!LivAy.World.Kernel.Ecs.EntityId.TryParse(entityId, out var id))
+                return CommandResult.Fail("view", ErrorCodes.InvalidArgs, $"bad entity id: {entityId}");
+
+            return Host.SubmitPlayCommand(new CommandEnvelope
+            {
+                CommandId = $"view_{++_cmdCounter}",
+                Type = CoreCommands.MoveEntity,
+                Source = new ActorRef(ActorKind.User, "player"),
+                Payload = new MoveEntityPayload
+                {
+                    Entity = id,
+                    Target = new GridPos(target.x, target.y),
+                },
+            }, new ExecScope(new ActorRef(ActorKind.User, "player"), "trace-view"));
+        }
+
+        public void ToggleMode()
+        {
+            if (Mode == WorldMode.Play)
+                Host.EnterEditMode();
+            else
+                Host.EnterPlayMode();
+        }
+
+        private void RefreshEntity(string entityId)
+        {
+            if (entityId == null
+                || !LivAy.World.Kernel.Ecs.EntityId.TryParse(entityId, out var id))
+                return;
+            var dto = ViewProjector.Entity(Host.Live.World, id);
+            if (dto != null && dto.RegionId == CurrentRegionId)
+                _binder.Apply(dto);
+        }
+
+        /// <summary>
+        /// 데모 월드 구성. WorldSpec JSON 로딩은 Headless CLI가 담당하며,
+        /// Unity 측 로더는 State Hash 대조 단계에서 추가한다.
+        /// </summary>
+        private WorldHost BuildDemoHost()
+        {
+            var runtime = KernelBootstrap.Create(new WorldMeta
+            {
+                WorldId = "unity_demo",
+                Seed = Seed,
+            });
+
+            var region = new Region(CurrentRegionId, Width, Height);
+            // 데모 장애물: 중앙 십자벽
+            for (int y = 4; y < Height - 4; y++)
+                region.SetBlocked(new GridPos(Width / 2, y), true);
+            for (int x = 4; x < Width - 4; x++)
+                region.SetBlocked(new GridPos(x, Height / 2), true);
+            region.SetBlocked(new GridPos(Width / 2, Height / 2 + 2), false);   // 통로
+            runtime.World.Regions.Add(region.RegionId, region);
+
+            var host = new WorldHost(runtime);
+            var scope = new ExecScope(new ActorRef(ActorKind.System, "bootstrap"), "trace-boot");
+
+            SpawnDemo(runtime, scope, 2, 2, "npc", "civilian");
+            SpawnDemo(runtime, scope, 3, 6, "npc", "guard");
+            SpawnDemo(runtime, scope, Width - 3, Height - 3, "prop");
+
+            return host;
+        }
+
+        private static void SpawnDemo(KernelRuntime runtime, ExecScope scope,
+            int x, int y, params string[] tags)
+        {
+            runtime.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = $"boot_{x}_{y}",
+                Type = CoreCommands.SpawnEntity,
+                Source = scope.Actor,
+                Payload = new SpawnEntityPayload
+                {
+                    RegionId = "main",
+                    Pos = new GridPos(x, y),
+                    Components =
+                    {
+                        new Movement { MilliTilesPerTick = 400 },
+                        new Tags { Values = new List<string>(tags) },
+                    },
+                },
+            }, scope);
+        }
+    }
+}

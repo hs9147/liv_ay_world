@@ -79,6 +79,37 @@ namespace LivAy.World.Kernel.Transactions
 
         public ValidationService Validation => _validation;
 
+        // ── View Contract (설계서 §9.1) — 단방향 푸시 ──
+
+        private View.IViewProjection? _view;
+        private long _lastPushedEventSeq;
+
+        /// <summary>View를 연결하고 현재 상태를 1회 전량 푸시한다.</summary>
+        public void AttachView(View.IViewProjection view)
+        {
+            _view = view;
+            _lastPushedEventSeq = Live.World.EventSeq;
+            view.OnWorldLoaded(View.ViewProjector.Snapshot(Live.World));
+            view.OnModeChanged((int)Mode);
+        }
+
+        public void DetachView() => _view = null;
+
+        /// <summary>Play 모드 Tick 1회 실행 후 신규 이벤트를 View에 푸시한다.</summary>
+        public void RunTick()
+        {
+            Live.Simulator.RunTick();
+            if (_view == null)
+                return;
+
+            var events = new List<View.WorldEventDto>();
+            foreach (var e in Live.World.Events.All())
+                if (e.Seq > _lastPushedEventSeq)
+                    events.Add(View.ViewProjector.Event(e));
+            _lastPushedEventSeq = Live.World.EventSeq;
+            _view.OnTickAdvanced(Live.World.Tick, events);
+        }
+
         // ── 모드 전환 ──
 
         public void EnterEditMode()
@@ -87,8 +118,9 @@ namespace LivAy.World.Kernel.Transactions
                 return;
             // Play 큐의 미처리 입력은 flush 후 전환 (설계서 §5.1)
             if (Live.Simulator.PendingCommandCount > 0)
-                Live.Simulator.RunTick();
+                RunTick();
             Mode = WorldMode.Edit;
+            _view?.OnModeChanged((int)Mode);
         }
 
         public (bool Ok, string? ErrorCode) EnterPlayMode()
@@ -96,6 +128,7 @@ namespace LivAy.World.Kernel.Transactions
             if (ActiveTx != null)
                 return (false, ErrorCodes.TxAlreadyActive);
             Mode = WorldMode.Play;
+            _view?.OnModeChanged((int)Mode);
             return (true, null);
         }
 
@@ -162,6 +195,10 @@ namespace LivAy.World.Kernel.Transactions
             Live = promoted;
             ActiveTx = null;
             LastChangeSet = changes;
+
+            // View에는 전체 리로드가 아니라 ChangeSet 차분을 전달한다 (설계서 §5.2)
+            _lastPushedEventSeq = Live.World.EventSeq;
+            _view?.OnChangeSetApplied(View.ViewProjector.ChangeSet(Live.World, changes));
 
             return new CommitResult { Committed = true, Changes = changes, Validation = report };
         }

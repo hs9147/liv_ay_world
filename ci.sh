@@ -10,6 +10,9 @@ FIXTURES="tests/LivAy.World.Fixtures/agent"
 echo "== build =="
 dotnet build -c Release --nologo -v q
 
+echo "== unity view compile check (Unity API 스텁) =="
+dotnet build tools/unity-compile-check -c Release --nologo -v q
+
 echo "== tests =="
 dotnet run --project tests/LivAy.World.Kernel.Tests -c Release --no-build
 
