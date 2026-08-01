@@ -69,6 +69,11 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly
 | V-4 | 프레임률 (1,000 엔티티) | 60fps (최저 30) | WorldViewRoot의 Width/Height를 키우고 측정 |
 | V-5 | Edit↔Play 전환 | < 500ms | Tab 전환 시 프레임 정지 시간 |
 
+> **측정 전 필수**: DebugInspector의 `ShowStateHash`를 **끈다**. StateHash는 월드 전체를
+> 순회하므로(10k 엔티티 기준 약 8ms) 표시용 계산이 프레임 예산을 잠식해 측정값을
+> 오염시킨다. 평상시에는 0.5초 간격으로만 갱신하지만, 프로파일링 중에는 아예 꺼야
+> 순수한 View 비용을 잰다.
+
 결과는 성능가이드라인 §8 개정 이력에 기록한다 — 이것이 **D-13의 "성능 저하 미미" 가정에 대한 최종 검증**이다.
 
 ## 5. 코드 수정 흐름

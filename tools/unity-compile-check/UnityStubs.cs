@@ -155,7 +155,11 @@ namespace UnityEngine
         public static float GetAxisRaw(string axis) => 0f;
     }
 
-    public static class Time { public static float deltaTime => 0f; }
+    public static class Time
+    {
+        public static float deltaTime => 0f;
+        public static float unscaledTime => 0f;
+    }
 
     public static class Debug { public static void Log(object message) { } }
 
