@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/a2a/world-task-inbound.schema.json",
+  "title": "A2A Inbound Task v1 (예약)",
+  "description": "외부 Agent의 작업 위임 계약. MVP에서는 구현하지 않고 스키마만 유지한다 (ADR-008). 수신 시 agent/world-task.schema.json의 WorldTask로 변환된다 — 변환 손실 없음이 Phase 0 완료 조건.",
+  "type": "object",
+  "properties": {
+    "taskId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "world.modify",
+        "world.query",
+        "world.validate"
+      ]
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "worldRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "constraints": {
+      "$ref": "../agent/world-task.schema.json#/properties/constraints"
+    },
+    "successCriteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "callerAgent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "capabilityUrl": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "taskId",
+    "type",
+    "goal",
+    "worldRef"
+  ],
+  "additionalProperties": false
+}

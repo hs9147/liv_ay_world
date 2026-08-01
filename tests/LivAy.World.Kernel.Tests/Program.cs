@@ -22,6 +22,7 @@ public static class Program
         ("StateHash 변경 민감도", HashSensitivity),
         ("Snapshot 왕복 Hash 일치", SnapshotRoundtrip),
         ("직렬화 CommandLog Replay Hash 일치", ReplayFromSerializedLog),
+        ("스키마-코드 정합성 (D-08)", SchemaCodeConsistency),
     };
 
     public static int Main()
@@ -253,5 +254,69 @@ public static class Program
     {
         // verify-slice 전체가 이 시나리오를 검증한다 — 여기서는 종료 코드로 재확인
         Eq(0, VerifySlice.Run(), "verify-slice exit code");
+    }
+
+    /// <summary>
+    /// D-08: 스키마가 원본, 코드는 대조. 등록된 Component·Command·오류 코드가
+    /// schemas/의 계약 파일과 일치하지 않으면 실패한다. (MCP Adapter 구현 시
+    /// 이 검사는 기동 시 대조로 승격된다 — 설계서 §7.2.)
+    /// </summary>
+    private static void SchemaCodeConsistency()
+    {
+        string root = FindRepoRoot();
+        string schemas = Path.Combine(root, "schemas");
+
+        // 1. Component: 등록 스키마 이름 집합 == components/*.schema.json 파일 집합
+        var world = KernelBootstrap.CreateCoreWorld(new WorldMeta { WorldId = "x", Seed = 0 });
+        var registered = world.Components.Ordered().Select(s => s.SchemaName).ToHashSet();
+        var files = Directory.GetFiles(Path.Combine(schemas, "components"), "*.schema.json")
+            .Select(f => Path.GetFileName(f).Replace(".schema.json", "")).ToHashSet();
+        True(registered.SetEquals(files),
+            $"component schema mismatch — code: [{string.Join(",", registered.Except(files))}] " +
+            $"files: [{string.Join(",", files.Except(registered))}]");
+
+        // 2. Command: Core 4종의 payload 스키마 존재
+        foreach (var type in new[] { CoreCommands.SpawnEntity, CoreCommands.MoveEntity,
+                                     CoreCommands.DestroyEntity, CoreCommands.SetGlobal })
+            True(File.Exists(Path.Combine(schemas, "commands", $"{type}.schema.json")),
+                $"missing command schema: {type}");
+
+        // 3. 오류 코드: ErrorCodes 상수 전부가 error-codes.json에 존재
+        var codesJson = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllBytes(Path.Combine(schemas, "error-codes.json")))!;
+        var declared = ((System.Text.Json.Nodes.JsonArray)codesJson["codes"]!)
+            .Select(n => (string)n!["code"]!).ToHashSet();
+        var constants = typeof(ErrorCodes).GetFields()
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!).ToHashSet();
+        True(constants.IsSubsetOf(declared),
+            $"undeclared error codes: [{string.Join(",", constants.Except(declared))}]");
+
+        // 4. MCP Tool: 14개, 이름 일치 (기획서 §8.2)
+        var expectedTools = new[]
+        {
+            "world.get_summary", "world.get_region", "entity.search", "entity.get",
+            "spatial.find_path", "validation.get_last_report",
+            "transaction.begin", "world.spawn", "world.update", "world.destroy",
+            "simulation.run", "validation.run", "transaction.commit", "transaction.rollback",
+        }.ToHashSet();
+        var toolFiles = Directory.GetFiles(Path.Combine(schemas, "mcp-tools"), "*.json")
+            .Select(f => Path.GetFileName(f).Replace(".json", "")).ToHashSet();
+        True(expectedTools.SetEquals(toolFiles),
+            $"tool contract mismatch — expected-only: [{string.Join(",", expectedTools.Except(toolFiles))}] " +
+            $"file-only: [{string.Join(",", toolFiles.Except(expectedTools))}]");
+
+        // 5. 전체 JSON 파싱 가능
+        foreach (var f in Directory.GetFiles(schemas, "*.json", SearchOption.AllDirectories))
+            True(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(f)) != null, $"unparsable: {f}");
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "schemas")))
+            dir = dir.Parent;
+        True(dir != null, "repo root (schemas/) not found from test base directory");
+        return dir!.FullName;
     }
 }

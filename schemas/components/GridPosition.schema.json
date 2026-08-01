@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/GridPosition.schema.json",
+  "title": "GridPosition v1",
+  "description": "권위 그리드 좌표와 Region 소속.",
+  "type": "object",
+  "properties": {
+    "region": {
+      "type": "string",
+      "minLength": 1
+    },
+    "x": {
+      "type": "integer"
+    },
+    "y": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "region",
+    "x",
+    "y"
+  ],
+  "additionalProperties": false
+}

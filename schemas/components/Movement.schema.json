@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/Movement.schema.json",
+  "title": "Movement v1",
+  "description": "이동 속도와 목표. 밀리타일/Tick 누적이 1000을 넘을 때마다 1타일 이동 (MovementSystem).",
+  "type": "object",
+  "properties": {
+    "speed": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "밀리타일/Tick"
+    },
+    "accum": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999
+    },
+    "hasTarget": {
+      "type": "boolean"
+    },
+    "tx": {
+      "type": "integer"
+    },
+    "ty": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "speed",
+    "accum",
+    "hasTarget",
+    "tx",
+    "ty"
+  ],
+  "additionalProperties": false
+}

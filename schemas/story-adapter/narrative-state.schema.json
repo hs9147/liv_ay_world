@@ -1,0 +1,66 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/story-adapter/narrative-state.schema.json",
+  "title": "NarrativeState v1 (StoryAdapter Plugin Component)",
+  "description": "캐릭터 Entity의 서사 상태. Story Manager 상태 모델(감정 희노애락 0~100, 관계 호의/악의 0~100)의 World 측 사본.",
+  "type": "object",
+  "properties": {
+    "characterId": {
+      "type": "string",
+      "description": "Story Manager 캐릭터 ID (교차 참조 키)"
+    },
+    "emotions": {
+      "type": "object",
+      "properties": {
+        "joy": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "anger": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sorrow": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "pleasure": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "joy",
+        "anger",
+        "sorrow",
+        "pleasure"
+      ],
+      "additionalProperties": false
+    },
+    "affinity": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      }
+    },
+    "hostility": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      }
+    }
+  },
+  "required": [
+    "characterId",
+    "emotions"
+  ],
+  "additionalProperties": false
+}

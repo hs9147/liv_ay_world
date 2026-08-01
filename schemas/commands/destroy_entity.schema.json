@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/commands/destroy_entity.schema.json",
+  "title": "destroy_entity payload v1",
+  "description": "Entity 제거 (전 Component 제거 + 슬롯 반납). 검증: ENTITY_NOT_FOUND.",
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "../common.schema.json#/definitions/entityId"
+    }
+  },
+  "required": [
+    "entity"
+  ],
+  "additionalProperties": false
+}

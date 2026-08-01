@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/Persistence.schema.json",
+  "title": "Persistence v1",
+  "description": "저장 대상 여부.",
+  "type": "object",
+  "properties": {
+    "save": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "save"
+  ],
+  "additionalProperties": false
+}

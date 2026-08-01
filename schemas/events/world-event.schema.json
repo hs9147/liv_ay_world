@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/events/world-event.schema.json",
+  "title": "WorldEvent v1",
+  "description": "이미 발생한 사실 (기획서 §6.5). Core Event는 대문자 스네이크, Plugin Event는 '{pluginId}.' 네임스페이스.",
+  "type": "object",
+  "properties": {
+    "seq": { "type": "integer", "minimum": 1 },
+    "type": {
+      "type": "string",
+      "pattern": "^([A-Z][A-Z_]*|[a-z][a-z0-9_]*\\.[A-Z][A-Z_]*)$",
+      "description": "Core: WORLD_LOADED, ENTITY_SPAWNED, ENTITY_DESTROYED, ENTITY_MOVED, MOVE_BLOCKED, PROPERTY_CHANGED, COMMAND_FAILED (구현됨) / TICK_STARTED, REGION_ENTERED, REGION_EXITED, COLLISION_STARTED, COLLISION_ENDED, VALIDATION_FAILED, SNAPSHOT_CREATED (예약). Plugin 예: combat.DAMAGE_APPLIED"
+    },
+    "tick": { "type": "integer", "minimum": 0 },
+    "source": { "$ref": "../common.schema.json#/definitions/entityId" },
+    "data": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "required": ["seq", "type", "tick"],
+  "additionalProperties": false
+}

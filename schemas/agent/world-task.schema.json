@@ -1,0 +1,161 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/agent/world-task.schema.json",
+  "title": "WorldTask v1",
+  "description": "Control Plane의 작업 단위 (기획서 §4.2). 내부 요청과 (후속) A2A 외부 요청이 모두 이 형태로 수렴한다. 상태 전이는 기획서 §4.3.",
+  "type": "object",
+  "properties": {
+    "taskId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "../common.schema.json#/definitions/actorKind"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "description": "자연어 목표"
+    },
+    "worldId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "constraints": {
+      "type": "object",
+      "properties": {
+        "maxCommands": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxEntities": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "allowDestruction": {
+          "type": "boolean",
+          "default": false
+        },
+        "preserveNavigation": {
+          "type": "boolean",
+          "default": true
+        },
+        "allowedPlugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxToolCalls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maxLlmTokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wallClockTimeoutSec": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "successCriteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "taskId",
+    "actor",
+    "goal",
+    "worldId"
+  ],
+  "additionalProperties": false,
+  "definitions": {
+    "taskState": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "PLANNING",
+        "EXECUTING",
+        "VALIDATING",
+        "COMPLETED",
+        "RETRYING",
+        "REPLANNING",
+        "ROLLED_BACK",
+        "REJECTED",
+        "FAILED",
+        "CANCELLED"
+      ]
+    },
+    "taskResult": {
+      "type": "object",
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "PLANNING",
+            "EXECUTING",
+            "VALIDATING",
+            "COMPLETED",
+            "RETRYING",
+            "REPLANNING",
+            "ROLLED_BACK",
+            "REJECTED",
+            "FAILED",
+            "CANCELLED"
+          ]
+        },
+        "changeSetId": {
+          "type": "string"
+        },
+        "snapshotId": {
+          "type": "string"
+        },
+        "validation": {
+          "$ref": "../common.schema.json#/definitions/validationReport"
+        },
+        "failure": {
+          "type": "object",
+          "properties": {
+            "errorCode": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "taskId",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

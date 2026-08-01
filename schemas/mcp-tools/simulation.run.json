@@ -1,0 +1,50 @@
+{
+  "name": "simulation.run",
+  "description": "Staging 위 Fast Simulation (ADR-016). Agent 검증 루프 전용 — Live 상태 불변.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "ticks": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      }
+    },
+    "required": [
+      "txId",
+      "ticks"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "ticksRun": {
+        "type": "integer"
+      },
+      "finalTick": {
+        "type": "integer"
+      },
+      "stateHash": {
+        "type": "string"
+      },
+      "eventSummary": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "description": "이벤트 타입 → 발생 수"
+      }
+    },
+    "required": [
+      "ticksRun",
+      "finalTick"
+    ],
+    "additionalProperties": false
+  }
+}

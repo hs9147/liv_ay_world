@@ -1,0 +1,24 @@
+{
+  "description": "구조화된 오류 코드 정본. retryable/replannable은 Harness의 기계적 분기 기준 (설계서 §8.3). implemented=false는 후속 단계 예약 코드.",
+  "codes": [
+    { "code": "UNKNOWN_COMMAND", "retryable": false, "replannable": false, "implemented": true, "description": "등록되지 않은 Command 타입 — Plan 생성 결함, 즉시 실패" },
+    { "code": "INVALID_ARGS", "retryable": false, "replannable": true, "implemented": true, "description": "Payload 형식·인자 오류" },
+    { "code": "REGION_NOT_FOUND", "retryable": false, "replannable": true, "implemented": true, "description": "존재하지 않는 Region 참조" },
+    { "code": "OUT_OF_BOUNDS", "retryable": false, "replannable": true, "implemented": true, "description": "Region 경계 밖 좌표" },
+    { "code": "TILE_BLOCKED", "retryable": false, "replannable": true, "implemented": true, "description": "차단 타일 위 배치·이동 시도" },
+    { "code": "ENTITY_NOT_FOUND", "retryable": false, "replannable": true, "implemented": true, "description": "죽었거나 존재하지 않는 Entity 참조" },
+    { "code": "MISSING_COMPONENT", "retryable": false, "replannable": true, "implemented": true, "description": "필요 Component가 대상 Entity에 없음" },
+
+    { "code": "TX_REQUIRED", "retryable": false, "replannable": false, "implemented": false, "description": "ai_agent의 쓰기 Command에 Transaction 없음 — Harness 결함 (D-06)" },
+    { "code": "TX_NOT_FOUND", "retryable": false, "replannable": false, "implemented": false, "description": "유효하지 않은 Transaction ID" },
+    { "code": "TX_ALREADY_ACTIVE", "retryable": false, "replannable": false, "implemented": false, "description": "중첩 Transaction 시도 (ADR-016)" },
+    { "code": "TX_TIMEOUT", "retryable": true, "replannable": false, "implemented": false, "description": "Transaction 시간 예산 초과" },
+    { "code": "EDIT_MODE_REQUIRED", "retryable": false, "replannable": false, "implemented": false, "description": "Play 모드에서 Agent 쓰기 시도 (ADR-016)" },
+    { "code": "PERMISSION_DENIED", "retryable": false, "replannable": false, "implemented": false, "description": "Permission Scope 밖 작업" },
+    { "code": "BUDGET_EXCEEDED", "retryable": false, "replannable": false, "implemented": false, "description": "Command·Entity·시간 예산 초과" },
+    { "code": "VALIDATION_FAILED", "retryable": false, "replannable": true, "implemented": false, "description": "Commit 전 Validation에서 error 발생" },
+    { "code": "PLUGIN_PERMISSION_DENIED", "retryable": false, "replannable": false, "implemented": false, "description": "Plugin Manifest 권한 밖 API 호출" },
+    { "code": "EVENT_BUDGET_EXCEEDED", "retryable": false, "replannable": false, "implemented": true, "description": "Tick당 이벤트 발행 한도 초과 (순환 의심)" },
+    { "code": "INVALID_PLAN", "retryable": false, "replannable": false, "implemented": false, "description": "LLM Plan이 스키마 검증 2회 실패 (설계서 §8.4)" }
+  ]
+}

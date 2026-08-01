@@ -1,0 +1,44 @@
+{
+  "name": "world.destroy",
+  "description": "Entity 제거 (Staging 대상). 보호 Entity는 Policy가 차단 (후속: PERMISSION_DENIED).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "entityId": {
+        "$ref": "../common.schema.json#/definitions/entityId"
+      }
+    },
+    "required": [
+      "txId",
+      "entityId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "success",
+          "rejected"
+        ]
+      },
+      "errorCode": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}

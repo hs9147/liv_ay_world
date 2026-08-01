@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/agent/intent.schema.json",
+  "title": "Intent v1",
+  "description": "Interpreter(LLM)의 출력. 스키마 검증 2회 실패 시 INVALID_PLAN (설계서 §8.4).",
+  "type": "object",
+  "properties": {
+    "goal": {
+      "type": "string"
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "modify_world",
+        "query_world",
+        "validate_world"
+      ]
+    },
+    "targetRegions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "targetEntities": {
+      "type": "array",
+      "items": {
+        "$ref": "../common.schema.json#/definitions/entityId"
+      }
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "successCriteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "goal",
+    "operation",
+    "riskLevel"
+  ],
+  "additionalProperties": false
+}

@@ -31,8 +31,10 @@ dotnet run --project tests/LivAy.World.Kernel.Tests -c Release
 ## 구조
 
 ```text
+schemas/                        Phase 0 계약 정본 — WorldSpec·Component·Command·Event,
+                                MCP Tool 14개, WorldTask/Intent/Plan, Story Adapter, A2A(예약)
 src/LivAy.World.Kernel/         권위 커널 (ECS, Command, Simulation, 결정론) — 의존성 0
 src/LivAy.World.View.Headless/  CLI: verify-slice / bench / run (Snapshot·CommandLog 코덱 포함)
-tests/                          자체 하네스 테스트 (NuGet 비의존)
+tests/                          자체 하네스 테스트 (스키마-코드 정합성 검사 포함, NuGet 비의존)
 docs/                           기획·설계·성능 문서
 ```

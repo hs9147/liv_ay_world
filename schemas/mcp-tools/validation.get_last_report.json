@@ -1,0 +1,20 @@
+{
+  "name": "validation.get_last_report",
+  "description": "마지막 Validation 결과 조회.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "worldId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "$ref": "../common.schema.json#/definitions/validationReport"
+  }
+}

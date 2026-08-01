@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/world-spec.schema.json",
+  "title": "WorldSpec v1",
+  "description": "월드 원본 데이터 (기획서 §2.1: 데이터가 원본, 렌더러는 표현). 3D 확장 필드(spatialMode, z)는 예약만 하고 2D 구현에 부담을 주지 않는다 (Phase 0 완료 조건).",
+  "type": "object",
+  "properties": {
+    "schema": { "const": "world-spec" },
+    "version": { "$ref": "common.schema.json#/definitions/semver" },
+    "worldId": { "type": "string", "minLength": 1 },
+    "seed": {
+      "type": ["integer", "string"],
+      "description": "월드 시드 (ulong). JSON 정밀도 문제 시 문자열 허용"
+    },
+    "spatialMode": {
+      "$ref": "common.schema.json#/definitions/spatialMode",
+      "default": "grid2d"
+    },
+    "regions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/definitions/regionSpec" }
+    },
+    "globals": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "전역 변수 초기값. story.* 네임스페이스 포함"
+    }
+  },
+  "required": ["worldId", "seed", "regions"],
+  "additionalProperties": false,
+  "definitions": {
+    "regionSpec": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "width": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "height": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "spatialMode": { "$ref": "common.schema.json#/definitions/spatialMode" },
+        "blocked": {
+          "type": "array",
+          "description": "Collision 레이어 차단 셀 [x,y] 목록 (전체 7레이어는 후속 확장)",
+          "items": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "spawnPoints": {
+          "type": "array",
+          "items": { "$ref": "common.schema.json#/definitions/gridPos" }
+        },
+        "adjacentRegions": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["id", "width", "height"],
+      "additionalProperties": false
+    }
+  }
+}

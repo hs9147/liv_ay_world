@@ -1,0 +1,46 @@
+{
+  "name": "transaction.commit",
+  "description": "Validation(error=0) 확인 후 Staging을 Live로 원자 교체. ChangeSet 발행 (ADR-016).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      }
+    },
+    "required": [
+      "txId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "committed",
+          "rejected"
+        ]
+      },
+      "changeSetId": {
+        "type": "string"
+      },
+      "snapshotIdAfter": {
+        "type": "string"
+      },
+      "validation": {
+        "$ref": "../common.schema.json#/definitions/validationReport"
+      },
+      "errorCode": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}

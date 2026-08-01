@@ -1,0 +1,109 @@
+{
+  "name": "world.update",
+  "description": "Entity 갱신 (Staging 대상). op로 구분: set_component / move / set_global (설계서 §7.1의 Update 포괄).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "op": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "set_component"
+              },
+              "entityId": {
+                "$ref": "../common.schema.json#/definitions/entityId"
+              },
+              "schema": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "kind",
+              "entityId",
+              "schema",
+              "data"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "move"
+              },
+              "entityId": {
+                "$ref": "../common.schema.json#/definitions/entityId"
+              },
+              "target": {
+                "$ref": "../common.schema.json#/definitions/gridPos"
+              }
+            },
+            "required": [
+              "kind",
+              "entityId",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "set_global"
+              },
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "required": [
+      "txId",
+      "op"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "success",
+          "rejected"
+        ]
+      },
+      "errorCode": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}

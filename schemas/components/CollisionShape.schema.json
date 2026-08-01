@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/CollisionShape.schema.json",
+  "title": "CollisionShape v1",
+  "description": "차원 독립 충돌 형상. Adapter가 2D/3D 형상으로 변환.",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "description": "0=Box, 1=Circle"
+    },
+    "w": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    },
+    "h": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    }
+  },
+  "required": [
+    "kind",
+    "w",
+    "h"
+  ],
+  "additionalProperties": false
+}

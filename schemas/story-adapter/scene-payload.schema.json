@@ -1,0 +1,147 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/story-adapter/scene-payload.schema.json",
+  "title": "ScenePayload v1",
+  "description": "Story Manager(backend) 장면 결과 → StoryAdapter.ApplyScene 입력 (설계서 §10). 네트워크 수신은 앱 셸 담당 (D-10).",
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "regionId": {
+      "type": "string",
+      "description": "장면이 열리는 Region — story.enter_scene으로 변환"
+    },
+    "cast": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "characterId": {
+            "type": "string",
+            "description": "Story Manager의 캐릭터 ID"
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Entity Template (예: npc.villager)"
+          },
+          "spawn": {
+            "$ref": "../common.schema.json#/definitions/gridPos"
+          }
+        },
+        "required": [
+          "characterId",
+          "templateId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "stateDeltas": {
+      "type": "array",
+      "description": "감정/관계 변화 → story.apply_state_delta. 값은 서버가 클램핑한 0~100 절대값.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "characterId": {
+            "type": "string"
+          },
+          "emotions": {
+            "type": "object",
+            "properties": {
+              "joy": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "anger": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "sorrow": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "pleasure": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false,
+            "description": "희(joy)/노(anger)/애(sorrow)/락(pleasure)"
+          },
+          "affinity": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "상대 characterId → 호의 0~100"
+          },
+          "hostility": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "상대 characterId → 악의 0~100"
+          }
+        },
+        "required": [
+          "characterId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "progress": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "eventId",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "description": "사건 진행도 → Globals['story.progress.{eventId}']"
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "flagId": {
+            "type": "string"
+          },
+          "value": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flagId",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "description": "사건 플래그 → Globals['story.flag.{flagId}']"
+    }
+  },
+  "required": [
+    "sceneId"
+  ],
+  "additionalProperties": false
+}

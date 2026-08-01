@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/agent/plan.schema.json",
+  "title": "Plan v1",
+  "description": "Planner(LLM)의 출력이자 Harness(결정적 실행기, D-11)의 입력. step.tool은 mcp-tools/의 14개만 허용.",
+  "type": "object",
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "world.get_summary",
+              "world.get_region",
+              "entity.search",
+              "entity.get",
+              "spatial.find_path",
+              "validation.get_last_report",
+              "world.spawn",
+              "world.update",
+              "world.destroy"
+            ],
+            "description": "transaction.*, simulation.run, validation.run은 Harness가 자동 삽입 — Plan에 포함 금지"
+          },
+          "args": {
+            "type": "object"
+          },
+          "expect": {
+            "type": "string",
+            "description": "이 단계의 기대 결과 (Evaluator 참고용)"
+          }
+        },
+        "required": [
+          "tool",
+          "args"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "simTicks": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10000,
+      "default": 300,
+      "description": "Commit 전 Fast Simulation Tick 수"
+    }
+  },
+  "required": [
+    "steps"
+  ],
+  "additionalProperties": false
+}

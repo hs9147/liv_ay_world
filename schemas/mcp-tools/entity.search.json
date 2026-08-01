@@ -1,0 +1,104 @@
+{
+  "name": "entity.search",
+  "description": "필터 기반 Entity 검색. 태그·Region·근접 조건. 페이징 필수 (context 예산 보호).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "filter": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "regionId": {
+            "type": "string"
+          },
+          "near": {
+            "type": "object",
+            "properties": {
+              "pos": {
+                "$ref": "../common.schema.json#/definitions/gridPos"
+              },
+              "radius": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "pos",
+              "radius"
+            ],
+            "additionalProperties": false
+          },
+          "hasComponent": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "offset": {
+        "type": "integer",
+        "minimum": 0,
+        "default": 0
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": 50
+      }
+    },
+    "required": [
+      "worldId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "entities": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "../common.schema.json#/definitions/entityId"
+            },
+            "region": {
+              "type": "string"
+            },
+            "pos": {
+              "$ref": "../common.schema.json#/definitions/gridPos"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "total",
+      "entities"
+    ],
+    "additionalProperties": false
+  }
+}
