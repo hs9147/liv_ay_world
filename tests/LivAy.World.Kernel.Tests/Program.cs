@@ -31,6 +31,10 @@ public static class Program
         ("Query: 검색 필터·Staging 조회", QueryServiceSearch),
         ("Query: A* 경로 — 벽 우회·결정론", PathfinderAroundWall),
         ("MCP: 기동 대조·Tool 왕복 (D-07/D-08)", McpToolRoundtrip),
+        ("Agent: 성공 경로 — Plan→Commit·Trace", AgentHappyPath),
+        ("Agent: replannable 오류 → Replan", AgentReplan),
+        ("Agent: 성공 기준 미충족 → Rollback", AgentCriteriaRollback),
+        ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
     };
 
     public static int Main()
@@ -605,6 +609,137 @@ public static class Program
             """{"worldId":"slice","regionId":"main","from":{"x":0,"y":0},"to":{"x":4,"y":4}}""");
         True((bool)pathResult["found"]!, "find_path via tool");
         Eq(8, (int)pathResult["cost"]!, "path cost");
+    }
+
+    // ── Agent Harness (설계서 §8) ──
+
+    private static (LivAy.World.View.Headless.Agent.WorldTaskResult Result,
+                    LivAy.World.View.Headless.Agent.TaskTrace Trace,
+                    LivAy.World.Kernel.Transactions.WorldHost Host)
+        RunAgent(string llmFixtures, string taskJson)
+    {
+        string schemas = Path.Combine(FindRepoRoot(), "schemas");
+        var host = CreateHost();   // world "slice", region "main" 32x32, (10,8) 차단
+        var tools = new LivAy.World.View.Headless.Mcp.McpToolRegistry(host, schemas);
+
+        var fixtures = new Dictionary<string, System.Text.Json.Nodes.JsonObject>(StringComparer.Ordinal);
+        foreach (var kv in (System.Text.Json.Nodes.JsonObject)
+                 System.Text.Json.Nodes.JsonNode.Parse(llmFixtures)!)
+            fixtures[kv.Key] = (System.Text.Json.Nodes.JsonObject)kv.Value!;
+
+        var agent = new LivAy.World.View.Headless.Agent.WorldAgentService(
+            host, tools,
+            new LivAy.World.View.Headless.Agent.MockLlmClient(fixtures),
+            new LivAy.World.View.Headless.Agent.ErrorPolicy(schemas));
+
+        var task = LivAy.World.View.Headless.Agent.WorldTask.FromJson(
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(taskJson)!);
+        var (result, trace) = agent.Execute(task);
+        return (result, trace, host);
+    }
+
+    private const string SpawnStepArgs =
+        """{"regionId":"main","pos":{"x":4,"y":4},"components":[{"schema":"Tags","d":{"values":["npc"]}}]}""";
+
+    private static void AgentHappyPath()
+    {
+        var (result, trace, host) = RunAgent($$"""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":5,"steps":[
+                {"tool":"world.spawn","args":{{SpawnStepArgs}} }
+              ] }
+            }
+            """,
+            """
+            {"taskId":"t1","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice",
+             "successCriteria":["entity_count >= 1","entity_exists_at main:4,4"]}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Completed, result.Status, "completed");
+        True(result.ChangeSetId != null, "changeSetId present");
+        Eq(1, host.Live.World.Entities.AliveCount, "committed to live");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "returned to play mode");
+
+        // Trace: 전이 + Tool + LLM + commit이 하나의 흐름으로 기록 (성공 기준 9)
+        True(trace.Count("llm.call") == 2, "interpreter + planner");
+        True(trace.Count("tx.commit") == 1, "commit traced");
+        True(trace.Count("task.transition") >= 4, "state transitions traced");
+        True(trace.TraceId == "trace_t1", "trace id from task");
+    }
+
+    private static void AgentReplan()
+    {
+        // 1차 Plan은 차단 셀 (10,8)에 spawn → TILE_BLOCKED(replannable) → Replan.
+        // MockLlm은 동일 키에 같은 응답을 주므로 2차도 실패 → MaxReplans 초과로 Failed.
+        var (result, trace, host) = RunAgent("""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":1,"steps":[
+                {"tool":"world.spawn","args":{"regionId":"main","pos":{"x":10,"y":8}}}
+              ]}
+            }
+            """,
+            """
+            {"taskId":"t2","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice"}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Failed, result.Status, "failed after replans");
+        Eq(ErrorCodes.TileBlocked, result.ErrorCode, "replannable error surfaced");
+        Eq(0, host.Live.World.Entities.AliveCount, "live untouched");
+
+        // begin 3회(초기 + replan 2회), rollback 3회
+        int begins = 0, rollbacks = 0;
+        foreach (var e in trace.Entries)
+        {
+            if ((string)e["type"]! != "tool.call") continue;
+            string name = (string)e["name"]!;
+            if (name == "transaction.begin") begins++;
+            if (name == "transaction.rollback") rollbacks++;
+        }
+        Eq(3, begins, "begin per attempt");
+        Eq(3, rollbacks, "rollback per attempt");
+        Eq(4, trace.Count("llm.call"), "interpreter 1 + planner 3");
+    }
+
+    private static void AgentCriteriaRollback()
+    {
+        // spawn 1개는 성공하지만 기준은 2개 요구 → Evaluator 미충족 → Rollback
+        var (result, _, host) = RunAgent($$"""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":1,"steps":[
+                {"tool":"world.spawn","args":{{SpawnStepArgs}} }
+              ] }
+            }
+            """,
+            """
+            {"taskId":"t3","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice",
+             "successCriteria":["entity_count >= 2"]}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.RolledBack, result.Status, "rolled back");
+        Eq("CRITERIA_UNMET", result.ErrorCode, "criteria error code");
+        True(result.UnmetCriteria.Contains("entity_count >= 2"), "unmet criterion reported");
+        Eq(0, host.Live.World.Entities.AliveCount, "live unchanged");
+    }
+
+    private static void AgentInvalidPlan()
+    {
+        // Plan이 Harness 소유 Tool을 포함 → 스키마 위반으로 거절 (D-11)
+        var (result, _, host) = RunAgent("""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"steps":[{"tool":"transaction.commit","args":{}}]}
+            }
+            """,
+            """
+            {"taskId":"t4","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice"}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Rejected, result.Status, "rejected");
+        Eq(ErrorCodes.InvalidPlan, result.ErrorCode, "invalid plan code");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "never entered edit mode");
     }
 
     private static string FindRepoRoot()

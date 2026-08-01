@@ -21,11 +21,20 @@ dotnet build -c Release
 # 수직 슬라이스 검증 (spawn → move → tick → hash → snapshot/replay 일치)
 dotnet run --project src/LivAy.World.View.Headless -c Release -- verify-slice
 
-# 성능 게이트 (성능가이드라인 §2: K-1/K-2/K-8)
+# 성능 게이트 (성능가이드라인 §2: K-1/K-2/K-3/K-4/K-8)
 dotnet run --project src/LivAy.World.View.Headless -c Release -- bench
+
+# WorldTask 실행 (자연어 목표 → Plan → Tool → Commit, Mock LLM)
+dotnet run --project src/LivAy.World.View.Headless -c Release -- agent \
+  --world tests/LivAy.World.Fixtures/agent/village-guard.world.json \
+  --task  tests/LivAy.World.Fixtures/agent/village-guard.task.json \
+  --mock-llm tests/LivAy.World.Fixtures/agent/village-guard.llm.json
 
 # 테스트
 dotnet run --project tests/LivAy.World.Kernel.Tests -c Release
+
+# 전체 CI (빌드 → 테스트 → 슬라이스 → 성능 게이트 → Agent)
+./ci.sh
 ```
 
 ## 구조
@@ -33,8 +42,9 @@ dotnet run --project tests/LivAy.World.Kernel.Tests -c Release
 ```text
 schemas/                        Phase 0 계약 정본 — WorldSpec·Component·Command·Event,
                                 MCP Tool 14개, WorldTask/Intent/Plan, Story Adapter, A2A(예약)
-src/LivAy.World.Kernel/         권위 커널 (ECS, Command, Simulation, 결정론) — 의존성 0
-src/LivAy.World.View.Headless/  CLI: verify-slice / bench / run (Snapshot·CommandLog 코덱 포함)
-tests/                          자체 하네스 테스트 (스키마-코드 정합성 검사 포함, NuGet 비의존)
+src/LivAy.World.Kernel/         권위 커널 — ECS, Command, Transaction, Validation,
+                                공간 서비스, Application Service. 외부 의존성 0
+src/LivAy.World.View.Headless/  CLI + MCP Tool 14개 + Agent Harness + 코덱
+tests/                          자체 하네스 테스트 + Agent 픽스처 (NuGet 비의존)
 docs/                           기획·설계·성능 문서
 ```

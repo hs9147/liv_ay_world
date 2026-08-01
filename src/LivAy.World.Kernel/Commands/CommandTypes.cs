@@ -60,6 +60,9 @@ namespace LivAy.World.Kernel.Commands
         public const string WorldInEditMode = "WORLD_IN_EDIT_MODE";
         public const string ValidationFailed = "VALIDATION_FAILED";
         public const string UnknownTool = "UNKNOWN_TOOL";
+        public const string InvalidPlan = "INVALID_PLAN";
+        public const string CriteriaUnmet = "CRITERIA_UNMET";
+        public const string BudgetExceeded = "BUDGET_EXCEEDED";
     }
 
     public sealed class CommandResult

@@ -96,7 +96,7 @@
       "code": "BUDGET_EXCEEDED",
       "retryable": false,
       "replannable": false,
-      "implemented": false,
+      "implemented": true,
       "description": "Command·Entity·시간 예산 초과"
     },
     {
@@ -124,7 +124,7 @@
       "code": "INVALID_PLAN",
       "retryable": false,
       "replannable": false,
-      "implemented": false,
+      "implemented": true,
       "description": "LLM Plan이 스키마 검증 2회 실패 (설계서 §8.4)"
     },
     {
@@ -140,6 +140,13 @@
       "replannable": true,
       "implemented": true,
       "description": "등록되지 않은 MCP Tool 호출 — Plan이 잘못된 Tool 선택"
+    },
+    {
+      "code": "CRITERIA_UNMET",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "Evaluator가 성공 기준 미충족 판정 — 변경 Rollback (설계서 §8.3)"
     }
   ]
 }

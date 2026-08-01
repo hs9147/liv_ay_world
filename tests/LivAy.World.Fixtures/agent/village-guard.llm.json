@@ -1,0 +1,44 @@
+{
+  "interpreter:마을 북쪽 입구에 경비병 2명을 배치한다.": {
+    "goal": "마을 북쪽 입구에 경비병 2명을 배치한다.",
+    "operation": "modify_world",
+    "riskLevel": "low",
+    "successCriteria": ["entity_count >= 2"]
+  },
+  "planner:마을 북쪽 입구에 경비병 2명을 배치한다.": {
+    "simTicks": 30,
+    "steps": [
+      {
+        "tool": "world.get_region",
+        "args": { "regionId": "main" },
+        "expect": "북쪽 경계와 크기 확인"
+      },
+      {
+        "tool": "world.spawn",
+        "args": {
+          "regionId": "main",
+          "pos": { "x": 12, "y": 3 },
+          "components": [
+            { "schema": "Movement", "d": { "speed": 1000, "accum": 0, "hasTarget": false, "tx": 0, "ty": 0 } },
+            { "schema": "Tags", "d": { "values": ["npc", "guard"] } },
+            { "schema": "VisualRef", "d": { "asset": "character.guard_01" } }
+          ]
+        },
+        "expect": "경비병 1 배치"
+      },
+      {
+        "tool": "world.spawn",
+        "args": {
+          "regionId": "main",
+          "pos": { "x": 13, "y": 3 },
+          "components": [
+            { "schema": "Movement", "d": { "speed": 1000, "accum": 0, "hasTarget": false, "tx": 0, "ty": 0 } },
+            { "schema": "Tags", "d": { "values": ["npc", "guard"] } },
+            { "schema": "VisualRef", "d": { "asset": "character.guard_01" } }
+          ]
+        },
+        "expect": "경비병 2 배치"
+      }
+    ]
+  }
+}
