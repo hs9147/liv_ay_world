@@ -28,6 +28,9 @@ public static class Program
         ("TX: Commit — 교체·ChangeSet·이력 승계", TxCommit),
         ("TX: Rollback — Live 무변경", TxRollback),
         ("TX: Validation 실패 시 Commit 거절", TxCommitValidationGate),
+        ("Query: 검색 필터·Staging 조회", QueryServiceSearch),
+        ("Query: A* 경로 — 벽 우회·결정론", PathfinderAroundWall),
+        ("MCP: 기동 대조·Tool 왕복 (D-07/D-08)", McpToolRoundtrip),
     };
 
     public static int Main()
@@ -280,9 +283,10 @@ public static class Program
             $"component schema mismatch — code: [{string.Join(",", registered.Except(files))}] " +
             $"files: [{string.Join(",", files.Except(registered))}]");
 
-        // 2. Command: Core 4종의 payload 스키마 존재
+        // 2. Command: Core 5종의 payload 스키마 존재
         foreach (var type in new[] { CoreCommands.SpawnEntity, CoreCommands.MoveEntity,
-                                     CoreCommands.DestroyEntity, CoreCommands.SetGlobal })
+                                     CoreCommands.DestroyEntity, CoreCommands.SetGlobal,
+                                     CoreCommands.SetComponent })
             True(File.Exists(Path.Combine(schemas, "commands", $"{type}.schema.json")),
                 $"missing command schema: {type}");
 
@@ -457,6 +461,150 @@ public static class Program
         // Tx는 유지 — Harness가 rollback 결정 (설계서)
         True(host.ActiveTx != null, "tx still active");
         host.Rollback(tx);
+    }
+
+    // ── Query / MCP ──
+
+    private static void QueryServiceSearch()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        var query = new LivAy.World.Kernel.Services.WorldQueryService(host);
+
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+
+        // Staging에 npc 2 + prop 1 생성
+        CommandResult SpawnTagged(string id, int x, int y, params string[] tags)
+        {
+            var payload = new SpawnEntityPayload
+            {
+                RegionId = "main",
+                Pos = new GridPos(x, y),
+                Components = { new Tags { Values = new List<string>(tags) } },
+            };
+            return tx.Staging.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = id, Type = CoreCommands.SpawnEntity,
+                Source = scope.Actor, Payload = payload,
+            }, scope);
+        }
+        SpawnTagged("q1", 1, 1, "npc", "civilian");
+        SpawnTagged("q2", 3, 3, "npc", "guard");
+        SpawnTagged("q3", 20, 20, "prop");
+
+        // Tx 활성 중 Query는 Staging을 본다
+        Eq(3, query.GetSummary().EntityCount, "staging entity count");
+
+        var npc = query.Search(new LivAy.World.Kernel.Services.EntityFilter
+        {
+            Tags = new List<string> { "npc" },
+        }, 0, 50);
+        Eq(2, npc.Total, "tag filter");
+
+        // Manhattan: (1,1)=2 포함, (3,3)=6 제외, (20,20)=40 제외
+        var near = query.Search(new LivAy.World.Kernel.Services.EntityFilter
+        {
+            NearPos = new GridPos(0, 0), NearRadius = 5,
+        }, 0, 50);
+        Eq(1, near.Total, "near filter (manhattan 5)");
+
+        var region = query.GetRegion("main")!;
+        Eq(3, region.EntityCount, "region entity count");
+        Eq(1, region.BlockedCount, "blocked count");
+
+        // Rollback 후 Live에는 아무것도 없다
+        host.Rollback(tx);
+        Eq(0, query.GetSummary().EntityCount, "live entity count after rollback");
+    }
+
+    private static void PathfinderAroundWall()
+    {
+        // 수직 벽 (5, 0..8) — (0,4)→(9,4)는 벽 아래(9행)로 우회해야 한다
+        var region = new LivAy.World.Kernel.WorldModel.Region("r", 10, 10);
+        for (int y = 0; y <= 8; y++)
+            region.SetBlocked(new GridPos(5, y), true);
+
+        var path = LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4));
+        True(path.Found, "path found");
+        Eq(19, path.Cost, "detour cost (manhattan 9 + 우회 10)");
+        foreach (var p in path.Path)
+            True(!region.IsBlocked(p), $"path cell blocked: {p}");
+
+        var again = LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4));
+        True(path.Path.SequenceEqual(again.Path), "deterministic path");
+
+        // 완전 봉쇄 → Found=false
+        for (int y = 0; y < 10; y++)
+            region.SetBlocked(new GridPos(5, y), true);
+        True(!LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4)).Found, "sealed wall");
+    }
+
+    private static void McpToolRoundtrip()
+    {
+        var host = CreateHost();
+        var registry = new LivAy.World.View.Headless.Mcp.McpToolRegistry(
+            host, Path.Combine(FindRepoRoot(), "schemas"));
+        Eq(14, registry.ToolNames.Count, "tool count");
+
+        System.Text.Json.Nodes.JsonObject Call(string tool, string argsJson)
+        {
+            var args = (System.Text.Json.Nodes.JsonObject)
+                System.Text.Json.Nodes.JsonNode.Parse(argsJson)!;
+            var result = registry.CallTool(tool, args);
+            True(result.Ok, $"{tool}: {result.ErrorCode} {result.Message}");
+            return result.Result!;
+        }
+
+        // 알 수 없는 Tool / 잘못된 world
+        True(!registry.CallTool("world.nuke", new System.Text.Json.Nodes.JsonObject()).Ok,
+            "unknown tool rejected");
+        True(!registry.CallTool("world.get_summary",
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+                """{"worldId":"other"}""")!).Ok, "wrong world rejected");
+
+        // begin (Edit 모드 필요 → 먼저 실패 확인)
+        True(!registry.CallTool("transaction.begin",
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+                """{"worldId":"slice"}""")!).Ok, "begin in play rejected");
+        host.EnterEditMode();
+        var begin = Call("transaction.begin", """{"worldId":"slice"}""");
+        string txId = (string)begin["txId"]!;
+
+        // spawn → update(move) → simulation.run → validation.run → commit
+        var spawn = Call("world.spawn", $$"""
+            {"txId":"{{txId}}","regionId":"main","pos":{"x":2,"y":2},
+             "components":[{"schema":"Movement","d":{"speed":1000,"accum":0,"hasTarget":false,"tx":0,"ty":0} },
+                           {"schema":"Tags","d":{"values":["npc"] } } ] }
+            """);
+        Eq("success", (string)spawn["status"]!, "spawn via tool");
+        string entityId = (string)spawn["entityIds"]![0]!;
+
+        Eq("success", (string)Call("world.update", $$"""
+            {"txId":"{{txId}}","op":{"kind":"move","entityId":"{{entityId}}","target":{"x":6,"y":2} } }
+            """)["status"]!, "move via tool");
+
+        var sim = Call("simulation.run", $$"""{"txId":"{{txId}}","ticks":10}""");
+        True((int)sim["eventSummary"]!["ENTITY_MOVED"]! == 4, "sim moved 4 steps");
+
+        True((bool)Call("validation.run", $$"""{"txId":"{{txId}}"}""")["passed"]!, "validation passed");
+
+        var commit = Call("transaction.commit", $$"""{"txId":"{{txId}}"}""");
+        Eq("committed", (string)commit["status"]!, "commit via tool");
+
+        // 커밋 후 Live 조회 — entity.get 왕복
+        var entity = Call("entity.get", $$"""{"worldId":"slice","entityId":"{{entityId}}"}""");
+        var gp = (System.Text.Json.Nodes.JsonObject)entity["components"]!["GridPosition"]!;
+        Eq(6, (int)gp["x"]!, "entity at target after commit");
+
+        // find_path Tool
+        var pathResult = Call("spatial.find_path",
+            """{"worldId":"slice","regionId":"main","from":{"x":0,"y":0},"to":{"x":4,"y":4}}""");
+        True((bool)pathResult["found"]!, "find_path via tool");
+        Eq(8, (int)pathResult["cost"]!, "path cost");
     }
 
     private static string FindRepoRoot()

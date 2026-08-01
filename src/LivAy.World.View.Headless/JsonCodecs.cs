@@ -302,6 +302,7 @@ public static class CommandLogCodec
             ["key"] = ((SetGlobalPayload)payload).Key,
             ["value"] = ((SetGlobalPayload)payload).Value,
         },
+        CoreCommands.SetComponent => WriteSetComponent((SetComponentPayload)payload),
         _ => throw new NotSupportedException($"no payload codec for command: {type}"),
     };
 
@@ -321,6 +322,12 @@ public static class CommandLogCodec
         {
             Key = (string)json["key"]!,
             Value = (string)json["value"]!,
+        },
+        CoreCommands.SetComponent => new SetComponentPayload
+        {
+            Entity = ParseEntity((string)json["entity"]!),
+            Component = ComponentJsonCodecs.Read(
+                (string)json["schema"]!, (JsonObject)json["d"]!),
         },
         _ => throw new NotSupportedException($"no payload codec for command: {type}"),
     };
@@ -344,6 +351,18 @@ public static class CommandLogCodec
             ["x"] = p.Pos.X,
             ["y"] = p.Pos.Y,
             ["components"] = components,
+        };
+    }
+
+    private static JsonObject WriteSetComponent(SetComponentPayload p)
+    {
+        var attr = (ComponentSchemaAttribute)Attribute.GetCustomAttribute(
+            p.Component.GetType(), typeof(ComponentSchemaAttribute))!;
+        return new JsonObject
+        {
+            ["entity"] = p.Entity.ToString(),
+            ["schema"] = attr.Name,
+            ["d"] = ComponentJsonCodecs.Write(attr.Name, p.Component),
         };
     }
 

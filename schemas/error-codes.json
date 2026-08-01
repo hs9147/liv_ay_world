@@ -133,6 +133,13 @@
       "replannable": false,
       "implemented": true,
       "description": "Edit 모드 중 플레이어 Command 거절 — Play 전환 후 재시도 (ADR-016)"
+    },
+    {
+      "code": "UNKNOWN_TOOL",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "등록되지 않은 MCP Tool 호출 — Plan이 잘못된 Tool 선택"
     }
   ]
 }

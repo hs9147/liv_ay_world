@@ -33,6 +33,12 @@ namespace LivAy.World.Kernel.Commands
         public string Value = "";
     }
 
+    public sealed class SetComponentPayload
+    {
+        public EntityId Entity;
+        public IComponent Component = null!;
+    }
+
     /// <summary>Core Command 4종: spawn_entity / move_entity / destroy_entity / set_global.</summary>
     public static class CoreCommands
     {
@@ -40,6 +46,7 @@ namespace LivAy.World.Kernel.Commands
         public const string MoveEntity = "move_entity";
         public const string DestroyEntity = "destroy_entity";
         public const string SetGlobal = "set_global";
+        public const string SetComponent = "set_component";
 
         public static void Register(CommandRegistry registry)
         {
@@ -47,6 +54,7 @@ namespace LivAy.World.Kernel.Commands
             registry.Register(new CommandDescriptor(MoveEntity, ValidateMove, ExecuteMove));
             registry.Register(new CommandDescriptor(DestroyEntity, ValidateDestroy, ExecuteDestroy));
             registry.Register(new CommandDescriptor(SetGlobal, ValidateSetGlobal, ExecuteSetGlobal));
+            registry.Register(new CommandDescriptor(SetComponent, ValidateSetComponent, ExecuteSetComponent));
         }
 
         // ── spawn_entity ──
@@ -147,6 +155,32 @@ namespace LivAy.World.Kernel.Commands
             var p = (SetGlobalPayload)payload;
             ctx.World.Globals[p.Key] = p.Value;
             ctx.Events.Emit(CoreEvents.PropertyChanged, null, ("key", p.Key));
+        }
+
+        // ── set_component ──
+
+        private static (string, string)? ValidateSetComponent(CommandContext ctx, object payload)
+        {
+            if (!(payload is SetComponentPayload p) || p.Component == null)
+                return (ErrorCodes.InvalidArgs, "payload must be SetComponentPayload");
+            if (!ctx.World.Entities.IsAlive(p.Entity))
+                return (ErrorCodes.EntityNotFound, $"entity not alive: {p.Entity}");
+            if (p.Component is GridPosition)
+                return (ErrorCodes.InvalidArgs, "GridPosition은 move_entity로만 변경한다");
+            try { ctx.World.Components.StoreFor(p.Component); }
+            catch (System.InvalidOperationException)
+            {
+                return (ErrorCodes.InvalidArgs, $"unregistered component: {p.Component.GetType().Name}");
+            }
+            return null;
+        }
+
+        private static void ExecuteSetComponent(CommandContext ctx, object payload, CommandResult result)
+        {
+            var p = (SetComponentPayload)payload;
+            ctx.World.Components.StoreFor(p.Component).SetBoxed(p.Entity, p.Component);
+            ctx.Events.Emit(CoreEvents.PropertyChanged, p.Entity,
+                ("component", ctx.World.Components.StoreFor(p.Component).SchemaName));
         }
     }
 }
