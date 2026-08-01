@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/commands/set_component.schema.json",
+  "title": "set_component payload v1",
+  "description": "Component 데이터 교체. GridPosition은 move_entity로만 변경 (검증: INVALID_ARGS). 검증: ENTITY_NOT_FOUND / INVALID_ARGS(미등록 스키마).",
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "../common.schema.json#/definitions/entityId"
+    },
+    "schema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "d": {
+      "type": "object",
+      "description": "components/{schema}.schema.json 형식"
+    }
+  },
+  "required": [
+    "entity",
+    "schema",
+    "d"
+  ],
+  "additionalProperties": false
+}

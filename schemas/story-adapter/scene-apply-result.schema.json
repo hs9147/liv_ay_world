@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/story-adapter/scene-apply-result.schema.json",
+  "title": "SceneApplyResult v1",
+  "description": "StoryAdapter.ApplyScene의 반환 — 앱 셸이 backend에 전달할 적용 결과.",
+  "type": "object",
+  "properties": {
+    "sceneId": {
+      "type": "string"
+    },
+    "applied": {
+      "type": "boolean"
+    },
+    "commandsIssued": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "spawnedEntities": {
+      "type": "array",
+      "items": {
+        "$ref": "../common.schema.json#/definitions/entityId"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "errorCode": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "sceneId",
+    "applied"
+  ],
+  "additionalProperties": false
+}

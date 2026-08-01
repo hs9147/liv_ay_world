@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/commands/set_global.schema.json",
+  "title": "set_global payload v1",
+  "description": "전역 변수 설정. story.* 네임스페이스 포함. 검증: INVALID_ARGS(빈 키).",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "value": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "additionalProperties": false
+}

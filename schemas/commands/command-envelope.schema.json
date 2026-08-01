@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/commands/command-envelope.schema.json",
+  "title": "CommandEnvelope v1",
+  "description": "CommandLog 직렬화 형식 (Replay의 원천, 기획서 §6.7). payload는 type별 스키마를 따른다.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+    },
+    "actorKind": {
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "description": "0=User 1=AiAgent 2=Plugin 3=Test 4=System"
+    },
+    "actorId": {
+      "type": "string"
+    },
+    "tick": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "실행된 Tick (CommandBus가 기록)"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "actorKind",
+    "actorId",
+    "tick",
+    "payload"
+  ],
+  "additionalProperties": false
+}

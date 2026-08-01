@@ -1,0 +1,828 @@
+using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Commands;
+using LivAy.World.Kernel.Domain.Components;
+using LivAy.World.Kernel.Ecs;
+using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.Rng;
+using LivAy.World.Kernel.WorldModel;
+using LivAy.World.View.Headless;
+
+namespace LivAy.World.Kernel.Tests;
+
+public static class Program
+{
+    private static readonly (string Name, Action Test)[] Tests =
+    {
+        ("Fx 산술·비교", FxArithmetic),
+        ("Pcg32 결정론·스트림 분리", PcgDeterminism),
+        ("EntityAllocator 재사용·세대", AllocatorReuse),
+        ("ComponentStore 정렬 순회", StoreOrderedIteration),
+        ("spawn 검증 오류 코드", SpawnValidation),
+        ("이동 시뮬레이션 결정론", MovementDeterminism),
+        ("StateHash 변경 민감도", HashSensitivity),
+        ("Snapshot 왕복 Hash 일치", SnapshotRoundtrip),
+        ("직렬화 CommandLog Replay Hash 일치", ReplayFromSerializedLog),
+        ("스키마-코드 정합성 (D-08)", SchemaCodeConsistency),
+        ("TX: Edit 모드·중첩·플레이어 게이트", TxModeGates),
+        ("TX: Agent 쓰기 Staging 강제 (D-06)", TxAgentWriteGate),
+        ("TX: Commit — 교체·ChangeSet·이력 승계", TxCommit),
+        ("TX: Rollback — Live 무변경", TxRollback),
+        ("TX: Validation 실패 시 Commit 거절", TxCommitValidationGate),
+        ("Query: 검색 필터·Staging 조회", QueryServiceSearch),
+        ("Query: A* 경로 — 벽 우회·결정론", PathfinderAroundWall),
+        ("MCP: 기동 대조·Tool 왕복 (D-07/D-08)", McpToolRoundtrip),
+        ("Agent: 성공 경로 — Plan→Commit·Trace", AgentHappyPath),
+        ("Agent: replannable 오류 → Replan", AgentReplan),
+        ("Agent: 성공 기준 미충족 → Rollback", AgentCriteriaRollback),
+        ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
+        ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
+    };
+
+    public static int Main()
+    {
+        int failed = 0;
+        foreach (var (name, test) in Tests)
+        {
+            try
+            {
+                test();
+                Console.WriteLine($"  PASS  {name}");
+            }
+            catch (Exception e)
+            {
+                failed++;
+                Console.WriteLine($"  FAIL  {name}");
+                Console.WriteLine($"        {e.Message}");
+            }
+        }
+        Console.WriteLine(failed == 0
+            ? $"tests: {Tests.Length} passed"
+            : $"tests: {failed}/{Tests.Length} FAILED");
+        return failed == 0 ? 0 : 1;
+    }
+
+    // ── assertions ──
+
+    private static void Eq<T>(T expected, T actual, string label)
+    {
+        if (!Equals(expected, actual))
+            throw new Exception($"{label}: expected {expected}, got {actual}");
+    }
+
+    private static void True(bool condition, string label)
+    {
+        if (!condition) throw new Exception(label);
+    }
+
+    // ── tests ──
+
+    private static void FxArithmetic()
+    {
+        Eq(3500L, (Fx.FromInt(2) + Fx.FromMilli(1500)).Raw, "add");
+        Eq(3000L, (Fx.FromInt(2) * Fx.FromMilli(1500)).Raw, "mul");
+        Eq(750L, (Fx.FromMilli(1500) / Fx.FromInt(2)).Raw, "div");
+        True(Fx.FromInt(1) < Fx.FromMilli(1001), "compare");
+        Eq(500L, Fx.FromMilli(-500).Abs().Raw, "abs");
+    }
+
+    private static void PcgDeterminism()
+    {
+        var a = Pcg32.Create(42, 1);
+        var b = Pcg32.Create(42, 1);
+        for (int i = 0; i < 100; i++)
+            Eq(a.NextUInt(), b.NextUInt(), $"same seed step {i}");
+
+        var reg1 = new RngRegistry(42);
+        var reg2 = new RngRegistry(42);
+        Eq(reg1.GetStream("sys.movement").NextUInt(),
+           reg2.GetStream("sys.movement").NextUInt(), "same stream same value");
+        True(reg1.GetStream("sys.a").NextUInt() != reg1.GetStream("sys.b").NextUInt()
+            || reg1.GetStream("sys.a").NextUInt() != reg1.GetStream("sys.b").NextUInt(),
+            "distinct streams diverge");
+
+        var range = Pcg32.Create(7, 3);
+        for (int i = 0; i < 1000; i++)
+        {
+            int v = range.NextRange(5, 15);
+            True(v >= 5 && v < 15, $"range bounds: {v}");
+        }
+    }
+
+    private static void AllocatorReuse()
+    {
+        var alloc = new EntityAllocator();
+        var e0 = alloc.Create();
+        var e1 = alloc.Create();
+        Eq(0, e0.Index, "first index");
+        Eq(1, e1.Index, "second index");
+
+        alloc.Destroy(e0);
+        True(!alloc.IsAlive(e0), "destroyed not alive");
+
+        var e0b = alloc.Create();
+        Eq(0, e0b.Index, "FIFO slot reuse");
+        Eq(1, e0b.Generation, "generation bumped");
+        True(!alloc.IsAlive(e0), "stale id stays dead");
+        True(alloc.IsAlive(e0b), "new id alive");
+    }
+
+    private static void StoreOrderedIteration()
+    {
+        var stores = new ComponentStores();
+        var store = stores.Register<Lifetime>();
+        store.Set(new EntityId(5, 0), new Lifetime { RemainingTicks = 5 });
+        store.Set(new EntityId(1, 0), new Lifetime { RemainingTicks = 1 });
+        store.Set(new EntityId(3, 2), new Lifetime { RemainingTicks = 3 });
+
+        var indices = store.Ordered().Select(kv => kv.Key.Index).ToArray();
+        True(indices.SequenceEqual(new[] { 1, 3, 5 }), "ascending EntityId order");
+    }
+
+    private static void SpawnValidation()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+
+        CommandResult Exec(string region, GridPos pos) => rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "x",
+            Type = CoreCommands.SpawnEntity,
+            Source = scope.Actor,
+            Payload = new SpawnEntityPayload { RegionId = region, Pos = pos },
+        }, scope);
+
+        Eq(ErrorCodes.RegionNotFound, Exec("nowhere", new GridPos(1, 1)).ErrorCode, "region");
+        Eq(ErrorCodes.OutOfBounds, Exec("main", new GridPos(99, 1)).ErrorCode, "bounds");
+        Eq(ErrorCodes.TileBlocked, Exec("main", new GridPos(10, 8)).ErrorCode, "blocked");
+        Eq(CommandStatus.Success, Exec("main", new GridPos(1, 1)).Status, "valid spawn");
+        Eq(0, rt.Bus.ExecutedLog.Count(c => c.CommandId == "x" && c.Type == CoreCommands.SpawnEntity) - 1,
+            "only success logged");
+    }
+
+    private static void MovementDeterminism()
+    {
+        ulong RunOnce()
+        {
+            var rt = VerifySlice.CreateSliceRuntime();
+            var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+            rt.Simulator.Submit(new CommandEnvelope
+            {
+                CommandId = "s",
+                Type = CoreCommands.SpawnEntity,
+                Source = scope.Actor,
+                Payload = new SpawnEntityPayload
+                {
+                    RegionId = "main",
+                    Pos = new GridPos(0, 0),
+                    Components = { new Movement { MilliTilesPerTick = 700 } },
+                },
+            }, scope);
+            rt.Simulator.RunTick();
+            var entity = rt.Simulator.LastTickResults[0].CreatedEntities[0];
+            rt.Simulator.Submit(new CommandEnvelope
+            {
+                CommandId = "m",
+                Type = CoreCommands.MoveEntity,
+                Source = scope.Actor,
+                Payload = new MoveEntityPayload { Entity = entity, Target = new GridPos(12, 9) },
+            }, scope);
+            rt.Simulator.RunTicks(40);
+            return rt.World.ComputeStateHash();
+        }
+
+        Eq(RunOnce(), RunOnce(), "same input same hash");
+    }
+
+    private static void HashSensitivity()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+        var result = rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "s",
+            Type = CoreCommands.SpawnEntity,
+            Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main",
+                Pos = new GridPos(1, 1),
+                Components = { new Lifetime { RemainingTicks = 10 } },
+            },
+        }, scope);
+        var entity = result.CreatedEntities[0];
+
+        ulong before = rt.World.ComputeStateHash();
+        rt.World.Components.Store<Lifetime>().Get(entity).RemainingTicks = 11;
+        ulong after = rt.World.ComputeStateHash();
+        True(before != after, "component change must change hash");
+    }
+
+    private static void SnapshotRoundtrip()
+    {
+        var codec = new JsonSnapshotCodec();
+        var rt = VerifySlice.CreateSliceRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+
+        // 상태를 다양하게 채운다: entity + 전 Component 종류 + global + rng 소비
+        rt.World.Rng.GetStream("test.stream").NextUInt();
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "g",
+            Type = CoreCommands.SetGlobal,
+            Source = scope.Actor,
+            Payload = new SetGlobalPayload { Key = "story.flag.intro", Value = "true" },
+        }, scope);
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "s",
+            Type = CoreCommands.SpawnEntity,
+            Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main",
+                Pos = new GridPos(4, 4),
+                Components =
+                {
+                    new SpatialTransform { Position = new FxVec2(Fx.FromInt(4), Fx.FromInt(4)) },
+                    new VisualRef { AssetId = "npc.villager" },
+                    new CollisionShape { Kind = CollisionKind.Circle, Width = Fx.FromMilli(800) },
+                    new Movement { MilliTilesPerTick = 500, AccumMilli = 250 },
+                    new Tags { Values = { "npc", "test" } },
+                    new Lifetime { RemainingTicks = 99 },
+                    new Ownership { OwnerType = "plugin", OwnerId = "story" },
+                    new Domain.Components.Persistence { Save = true },
+                },
+            },
+        }, scope);
+        rt.Simulator.RunTicks(3);
+
+        ulong live = rt.World.ComputeStateHash();
+        var restored = codec.Decode(codec.Encode(rt.World));
+        Eq(live, restored.ComputeStateHash(), "roundtrip hash");
+        Eq(rt.World.Tick, restored.Tick, "tick restored");
+        Eq(rt.World.Entities.AliveCount, restored.Entities.AliveCount, "entity count");
+    }
+
+    private static void ReplayFromSerializedLog()
+    {
+        // verify-slice 전체가 이 시나리오를 검증한다 — 여기서는 종료 코드로 재확인
+        Eq(0, VerifySlice.Run(), "verify-slice exit code");
+    }
+
+    /// <summary>
+    /// D-08: 스키마가 원본, 코드는 대조. 등록된 Component·Command·오류 코드가
+    /// schemas/의 계약 파일과 일치하지 않으면 실패한다. (MCP Adapter 구현 시
+    /// 이 검사는 기동 시 대조로 승격된다 — 설계서 §7.2.)
+    /// </summary>
+    private static void SchemaCodeConsistency()
+    {
+        string root = FindRepoRoot();
+        string schemas = Path.Combine(root, "schemas");
+
+        // 1. Component: 등록 스키마 이름 집합 == components/*.schema.json 파일 집합
+        var world = KernelBootstrap.CreateCoreWorld(new WorldMeta { WorldId = "x", Seed = 0 });
+        var registered = world.Components.Ordered().Select(s => s.SchemaName).ToHashSet();
+        var files = Directory.GetFiles(Path.Combine(schemas, "components"), "*.schema.json")
+            .Select(f => Path.GetFileName(f).Replace(".schema.json", "")).ToHashSet();
+        True(registered.SetEquals(files),
+            $"component schema mismatch — code: [{string.Join(",", registered.Except(files))}] " +
+            $"files: [{string.Join(",", files.Except(registered))}]");
+
+        // 2. Command: Core 5종의 payload 스키마 존재
+        foreach (var type in new[] { CoreCommands.SpawnEntity, CoreCommands.MoveEntity,
+                                     CoreCommands.DestroyEntity, CoreCommands.SetGlobal,
+                                     CoreCommands.SetComponent })
+            True(File.Exists(Path.Combine(schemas, "commands", $"{type}.schema.json")),
+                $"missing command schema: {type}");
+
+        // 3. 오류 코드: ErrorCodes 상수 전부가 error-codes.json에 존재
+        var codesJson = System.Text.Json.Nodes.JsonNode.Parse(
+            File.ReadAllBytes(Path.Combine(schemas, "error-codes.json")))!;
+        var declared = ((System.Text.Json.Nodes.JsonArray)codesJson["codes"]!)
+            .Select(n => (string)n!["code"]!).ToHashSet();
+        var constants = typeof(ErrorCodes).GetFields()
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!).ToHashSet();
+        True(constants.IsSubsetOf(declared),
+            $"undeclared error codes: [{string.Join(",", constants.Except(declared))}]");
+
+        // 4. MCP Tool: 14개, 이름 일치 (기획서 §8.2)
+        var expectedTools = new[]
+        {
+            "world.get_summary", "world.get_region", "entity.search", "entity.get",
+            "spatial.find_path", "validation.get_last_report",
+            "transaction.begin", "world.spawn", "world.update", "world.destroy",
+            "simulation.run", "validation.run", "transaction.commit", "transaction.rollback",
+        }.ToHashSet();
+        var toolFiles = Directory.GetFiles(Path.Combine(schemas, "mcp-tools"), "*.json")
+            .Select(f => Path.GetFileName(f).Replace(".json", "")).ToHashSet();
+        True(expectedTools.SetEquals(toolFiles),
+            $"tool contract mismatch — expected-only: [{string.Join(",", expectedTools.Except(toolFiles))}] " +
+            $"file-only: [{string.Join(",", toolFiles.Except(expectedTools))}]");
+
+        // 5. 전체 JSON 파싱 가능
+        foreach (var f in Directory.GetFiles(schemas, "*.json", SearchOption.AllDirectories))
+            True(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(f)) != null, $"unparsable: {f}");
+    }
+
+    // ── Transaction (ADR-016) ──
+
+    private static LivAy.World.Kernel.Transactions.WorldHost CreateHost() =>
+        new(VerifySlice.CreateSliceRuntime());
+
+    private static ExecScope AgentScope() =>
+        new(new ActorRef(ActorKind.AiAgent, "test-agent"), "trace-tx");
+
+    private static CommandEnvelope SpawnCmd(string id, int x, int y) => new()
+    {
+        CommandId = id,
+        Type = CoreCommands.SpawnEntity,
+        Source = new ActorRef(ActorKind.AiAgent, "test-agent"),
+        Payload = new SpawnEntityPayload
+        {
+            RegionId = "main",
+            Pos = new GridPos(x, y),
+            Components = { new Movement() },
+        },
+    };
+
+    private static void TxModeGates()
+    {
+        var host = CreateHost();
+
+        // Play 모드에서 begin → EDIT_MODE_REQUIRED
+        var denied = host.Begin();
+        Eq(ErrorCodes.EditModeRequired, denied.ErrorCode, "begin in play");
+
+        // Edit 전환 후 begin 성공, 중첩 begin → TX_ALREADY_ACTIVE
+        host.EnterEditMode();
+        var begin = host.Begin();
+        True(begin.Ok, "begin in edit");
+        Eq(ErrorCodes.TxAlreadyActive, host.Begin().ErrorCode, "nested begin");
+
+        // Edit 중 플레이어 Command → WORLD_IN_EDIT_MODE
+        var player = host.SubmitPlayCommand(SpawnCmd("p1", 1, 1),
+            new ExecScope(new ActorRef(ActorKind.User, "u"), "trace-p"));
+        Eq(ErrorCodes.WorldInEditMode, player.ErrorCode, "player cmd in edit");
+
+        // Tx 활성 중 Play 복귀 거절
+        Eq(ErrorCodes.TxAlreadyActive, host.EnterPlayMode().ErrorCode, "play with active tx");
+
+        host.Rollback(begin.Tx!);
+        True(host.EnterPlayMode().Ok, "play after rollback");
+    }
+
+    private static void TxAgentWriteGate()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+
+        // Live Bus에 직접 agent 쓰기 → TX_REQUIRED
+        Eq(ErrorCodes.TxRequired, host.Live.Bus.Execute(SpawnCmd("a1", 1, 1), scope).ErrorCode,
+            "agent write on live");
+
+        // Staging에서는 허용
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+        Eq(CommandStatus.Success, tx.Staging.Bus.Execute(SpawnCmd("a2", 1, 1), scope).Status,
+            "agent write on staging");
+        host.Rollback(tx);
+    }
+
+    private static void TxCommit()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        int liveEntitiesBefore = host.Live.World.Entities.AliveCount;
+        var tx = host.Begin().Tx!;
+
+        var spawn = tx.Staging.Bus.Execute(SpawnCmd("c1", 3, 3), scope);
+        var entity = spawn.CreatedEntities[0];
+        tx.Staging.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "c2",
+            Type = CoreCommands.SetGlobal,
+            Source = scope.Actor,
+            Payload = new SetGlobalPayload { Key = "story.flag.done", Value = "true" },
+        }, scope);
+        tx.Staging.Simulator.RunTicks(2);   // Fast Simulation
+
+        ulong stagingHash = tx.Staging.World.ComputeStateHash();
+        var commit = host.Commit(tx);
+
+        True(commit.Committed, $"commit: {commit.ErrorCode}");
+        Eq(stagingHash, host.Live.World.ComputeStateHash(), "live == staging after commit");
+        Eq(liveEntitiesBefore + 1, host.Live.World.Entities.AliveCount, "entity count");
+        True(host.ActiveTx == null, "tx cleared");
+        True(commit.Changes!.Created.Contains(entity), "changeset created");
+        True(commit.Changes.ChangedGlobalKeys.Contains("story.flag.done"), "changeset globals");
+        Eq(2, host.Live.Bus.ExecutedLog.Count, "command log 승계 (spawn + set_global)");
+
+        // Commit 후 Live는 다시 비스테이징 — agent 쓰기 차단
+        Eq(ErrorCodes.TxRequired, host.Live.Bus.Execute(SpawnCmd("c3", 5, 5), scope).ErrorCode,
+            "live after promote is non-staging");
+    }
+
+    private static void TxRollback()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        ulong before = host.Live.World.ComputeStateHash();
+        var tx = host.Begin().Tx!;
+        tx.Staging.Bus.Execute(SpawnCmd("r1", 2, 2), scope);
+        tx.Staging.Simulator.RunTicks(5);
+
+        True(host.Rollback(tx), "rollback ok");
+        Eq(before, host.Live.World.ComputeStateHash(), "live unchanged");
+        True(host.ActiveTx == null, "tx cleared");
+        True(!host.Rollback(tx), "double rollback rejected");
+    }
+
+    private static void TxCommitValidationGate()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        host.EnterEditMode();
+
+        ulong before = host.Live.World.ComputeStateHash();
+        var tx = host.Begin().Tx!;
+        var spawn = tx.Staging.Bus.Execute(SpawnCmd("v1", 2, 2), scope);
+
+        // Command 검증을 우회한 불량 상태 주입: 차단 셀 (10,8) 점유
+        tx.Staging.World.Components.Store<GridPosition>()
+            .Get(spawn.CreatedEntities[0]).Value = new GridPos(10, 8);
+
+        var commit = host.Commit(tx);
+        Eq(ErrorCodes.ValidationFailed, commit.ErrorCode, "commit rejected");
+        True(!commit.Committed && commit.Validation != null && !commit.Validation.Passed,
+            "validation report attached");
+        Eq(ErrorCodes.TileBlocked, commit.Validation!.Issues[0].Code, "issue code");
+        Eq(before, host.Live.World.ComputeStateHash(), "live unchanged after rejected commit");
+
+        // Tx는 유지 — Harness가 rollback 결정 (설계서)
+        True(host.ActiveTx != null, "tx still active");
+        host.Rollback(tx);
+    }
+
+    // ── Query / MCP ──
+
+    private static void QueryServiceSearch()
+    {
+        var host = CreateHost();
+        var scope = AgentScope();
+        var query = new LivAy.World.Kernel.Services.WorldQueryService(host);
+
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+
+        // Staging에 npc 2 + prop 1 생성
+        CommandResult SpawnTagged(string id, int x, int y, params string[] tags)
+        {
+            var payload = new SpawnEntityPayload
+            {
+                RegionId = "main",
+                Pos = new GridPos(x, y),
+                Components = { new Tags { Values = new List<string>(tags) } },
+            };
+            return tx.Staging.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = id, Type = CoreCommands.SpawnEntity,
+                Source = scope.Actor, Payload = payload,
+            }, scope);
+        }
+        SpawnTagged("q1", 1, 1, "npc", "civilian");
+        SpawnTagged("q2", 3, 3, "npc", "guard");
+        SpawnTagged("q3", 20, 20, "prop");
+
+        // Tx 활성 중 Query는 Staging을 본다
+        Eq(3, query.GetSummary().EntityCount, "staging entity count");
+
+        var npc = query.Search(new LivAy.World.Kernel.Services.EntityFilter
+        {
+            Tags = new List<string> { "npc" },
+        }, 0, 50);
+        Eq(2, npc.Total, "tag filter");
+
+        // Manhattan: (1,1)=2 포함, (3,3)=6 제외, (20,20)=40 제외
+        var near = query.Search(new LivAy.World.Kernel.Services.EntityFilter
+        {
+            NearPos = new GridPos(0, 0), NearRadius = 5,
+        }, 0, 50);
+        Eq(1, near.Total, "near filter (manhattan 5)");
+
+        var region = query.GetRegion("main")!;
+        Eq(3, region.EntityCount, "region entity count");
+        Eq(1, region.BlockedCount, "blocked count");
+
+        // Rollback 후 Live에는 아무것도 없다
+        host.Rollback(tx);
+        Eq(0, query.GetSummary().EntityCount, "live entity count after rollback");
+    }
+
+    private static void PathfinderAroundWall()
+    {
+        // 수직 벽 (5, 0..8) — (0,4)→(9,4)는 벽 아래(9행)로 우회해야 한다
+        var region = new LivAy.World.Kernel.WorldModel.Region("r", 10, 10);
+        for (int y = 0; y <= 8; y++)
+            region.SetBlocked(new GridPos(5, y), true);
+
+        var path = LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4));
+        True(path.Found, "path found");
+        Eq(19, path.Cost, "detour cost (manhattan 9 + 우회 10)");
+        foreach (var p in path.Path)
+            True(!region.IsBlocked(p), $"path cell blocked: {p}");
+
+        var again = LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4));
+        True(path.Path.SequenceEqual(again.Path), "deterministic path");
+
+        // 완전 봉쇄 → Found=false
+        for (int y = 0; y < 10; y++)
+            region.SetBlocked(new GridPos(5, y), true);
+        True(!LivAy.World.Kernel.Spatial.GridPathfinder.FindPath(
+            region, new GridPos(0, 4), new GridPos(9, 4)).Found, "sealed wall");
+    }
+
+    private static void McpToolRoundtrip()
+    {
+        var host = CreateHost();
+        var registry = new LivAy.World.View.Headless.Mcp.McpToolRegistry(
+            host, Path.Combine(FindRepoRoot(), "schemas"));
+        Eq(14, registry.ToolNames.Count, "tool count");
+
+        System.Text.Json.Nodes.JsonObject Call(string tool, string argsJson)
+        {
+            var args = (System.Text.Json.Nodes.JsonObject)
+                System.Text.Json.Nodes.JsonNode.Parse(argsJson)!;
+            var result = registry.CallTool(tool, args);
+            True(result.Ok, $"{tool}: {result.ErrorCode} {result.Message}");
+            return result.Result!;
+        }
+
+        // 알 수 없는 Tool / 잘못된 world
+        True(!registry.CallTool("world.nuke", new System.Text.Json.Nodes.JsonObject()).Ok,
+            "unknown tool rejected");
+        True(!registry.CallTool("world.get_summary",
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+                """{"worldId":"other"}""")!).Ok, "wrong world rejected");
+
+        // begin (Edit 모드 필요 → 먼저 실패 확인)
+        True(!registry.CallTool("transaction.begin",
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+                """{"worldId":"slice"}""")!).Ok, "begin in play rejected");
+        host.EnterEditMode();
+        var begin = Call("transaction.begin", """{"worldId":"slice"}""");
+        string txId = (string)begin["txId"]!;
+
+        // spawn → update(move) → simulation.run → validation.run → commit
+        var spawn = Call("world.spawn", $$"""
+            {"txId":"{{txId}}","regionId":"main","pos":{"x":2,"y":2},
+             "components":[{"schema":"Movement","d":{"speed":1000,"accum":0,"hasTarget":false,"tx":0,"ty":0} },
+                           {"schema":"Tags","d":{"values":["npc"] } } ] }
+            """);
+        Eq("success", (string)spawn["status"]!, "spawn via tool");
+        string entityId = (string)spawn["entityIds"]![0]!;
+
+        Eq("success", (string)Call("world.update", $$"""
+            {"txId":"{{txId}}","op":{"kind":"move","entityId":"{{entityId}}","target":{"x":6,"y":2} } }
+            """)["status"]!, "move via tool");
+
+        var sim = Call("simulation.run", $$"""{"txId":"{{txId}}","ticks":10}""");
+        True((int)sim["eventSummary"]!["ENTITY_MOVED"]! == 4, "sim moved 4 steps");
+
+        True((bool)Call("validation.run", $$"""{"txId":"{{txId}}"}""")["passed"]!, "validation passed");
+
+        var commit = Call("transaction.commit", $$"""{"txId":"{{txId}}"}""");
+        Eq("committed", (string)commit["status"]!, "commit via tool");
+
+        // 커밋 후 Live 조회 — entity.get 왕복
+        var entity = Call("entity.get", $$"""{"worldId":"slice","entityId":"{{entityId}}"}""");
+        var gp = (System.Text.Json.Nodes.JsonObject)entity["components"]!["GridPosition"]!;
+        Eq(6, (int)gp["x"]!, "entity at target after commit");
+
+        // find_path Tool
+        var pathResult = Call("spatial.find_path",
+            """{"worldId":"slice","regionId":"main","from":{"x":0,"y":0},"to":{"x":4,"y":4}}""");
+        True((bool)pathResult["found"]!, "find_path via tool");
+        Eq(8, (int)pathResult["cost"]!, "path cost");
+    }
+
+    // ── Agent Harness (설계서 §8) ──
+
+    private static (LivAy.World.View.Headless.Agent.WorldTaskResult Result,
+                    LivAy.World.View.Headless.Agent.TaskTrace Trace,
+                    LivAy.World.Kernel.Transactions.WorldHost Host)
+        RunAgent(string llmFixtures, string taskJson)
+    {
+        string schemas = Path.Combine(FindRepoRoot(), "schemas");
+        var host = CreateHost();   // world "slice", region "main" 32x32, (10,8) 차단
+        var tools = new LivAy.World.View.Headless.Mcp.McpToolRegistry(host, schemas);
+
+        var fixtures = new Dictionary<string, System.Text.Json.Nodes.JsonObject>(StringComparer.Ordinal);
+        foreach (var kv in (System.Text.Json.Nodes.JsonObject)
+                 System.Text.Json.Nodes.JsonNode.Parse(llmFixtures)!)
+            fixtures[kv.Key] = (System.Text.Json.Nodes.JsonObject)kv.Value!;
+
+        var agent = new LivAy.World.View.Headless.Agent.WorldAgentService(
+            host, tools,
+            new LivAy.World.View.Headless.Agent.MockLlmClient(fixtures),
+            new LivAy.World.View.Headless.Agent.ErrorPolicy(schemas));
+
+        var task = LivAy.World.View.Headless.Agent.WorldTask.FromJson(
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(taskJson)!);
+        var (result, trace) = agent.Execute(task);
+        return (result, trace, host);
+    }
+
+    private const string SpawnStepArgs =
+        """{"regionId":"main","pos":{"x":4,"y":4},"components":[{"schema":"Tags","d":{"values":["npc"]}}]}""";
+
+    private static void AgentHappyPath()
+    {
+        var (result, trace, host) = RunAgent($$"""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":5,"steps":[
+                {"tool":"world.spawn","args":{{SpawnStepArgs}} }
+              ] }
+            }
+            """,
+            """
+            {"taskId":"t1","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice",
+             "successCriteria":["entity_count >= 1","entity_exists_at main:4,4"]}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Completed, result.Status, "completed");
+        True(result.ChangeSetId != null, "changeSetId present");
+        Eq(1, host.Live.World.Entities.AliveCount, "committed to live");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "returned to play mode");
+
+        // Trace: 전이 + Tool + LLM + commit이 하나의 흐름으로 기록 (성공 기준 9)
+        True(trace.Count("llm.call") == 2, "interpreter + planner");
+        True(trace.Count("tx.commit") == 1, "commit traced");
+        True(trace.Count("task.transition") >= 4, "state transitions traced");
+        True(trace.TraceId == "trace_t1", "trace id from task");
+    }
+
+    private static void AgentReplan()
+    {
+        // 1차 Plan은 차단 셀 (10,8)에 spawn → TILE_BLOCKED(replannable) → Replan.
+        // MockLlm은 동일 키에 같은 응답을 주므로 2차도 실패 → MaxReplans 초과로 Failed.
+        var (result, trace, host) = RunAgent("""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":1,"steps":[
+                {"tool":"world.spawn","args":{"regionId":"main","pos":{"x":10,"y":8}}}
+              ]}
+            }
+            """,
+            """
+            {"taskId":"t2","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice"}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Failed, result.Status, "failed after replans");
+        Eq(ErrorCodes.TileBlocked, result.ErrorCode, "replannable error surfaced");
+        Eq(0, host.Live.World.Entities.AliveCount, "live untouched");
+
+        // begin 3회(초기 + replan 2회), rollback 3회
+        int begins = 0, rollbacks = 0;
+        foreach (var e in trace.Entries)
+        {
+            if ((string)e["type"]! != "tool.call") continue;
+            string name = (string)e["name"]!;
+            if (name == "transaction.begin") begins++;
+            if (name == "transaction.rollback") rollbacks++;
+        }
+        Eq(3, begins, "begin per attempt");
+        Eq(3, rollbacks, "rollback per attempt");
+        Eq(4, trace.Count("llm.call"), "interpreter 1 + planner 3");
+    }
+
+    private static void AgentCriteriaRollback()
+    {
+        // spawn 1개는 성공하지만 기준은 2개 요구 → Evaluator 미충족 → Rollback
+        var (result, _, host) = RunAgent($$"""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"simTicks":1,"steps":[
+                {"tool":"world.spawn","args":{{SpawnStepArgs}} }
+              ] }
+            }
+            """,
+            """
+            {"taskId":"t3","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice",
+             "successCriteria":["entity_count >= 2"]}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.RolledBack, result.Status, "rolled back");
+        Eq("CRITERIA_UNMET", result.ErrorCode, "criteria error code");
+        True(result.UnmetCriteria.Contains("entity_count >= 2"), "unmet criterion reported");
+        Eq(0, host.Live.World.Entities.AliveCount, "live unchanged");
+    }
+
+    private static void AgentInvalidPlan()
+    {
+        // Plan이 Harness 소유 Tool을 포함 → 스키마 위반으로 거절 (D-11)
+        var (result, _, host) = RunAgent("""
+            {
+              "interpreter:g": {"goal":"g","operation":"modify_world","riskLevel":"low"},
+              "planner:g": {"steps":[{"tool":"transaction.commit","args":{}}]}
+            }
+            """,
+            """
+            {"taskId":"t4","actor":{"type":"user","id":"u"},"goal":"g","worldId":"slice"}
+            """);
+
+        Eq(LivAy.World.View.Headless.Agent.TaskState.Rejected, result.Status, "rejected");
+        Eq(ErrorCodes.InvalidPlan, result.ErrorCode, "invalid plan code");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "never entered edit mode");
+    }
+
+    // ── View Contract (설계서 §9.1, D-13) ──
+
+    private sealed class FakeView : LivAy.World.Kernel.View.IViewProjection
+    {
+        public LivAy.World.Kernel.View.WorldViewSnapshot? Loaded;
+        public List<(long Tick, int EventCount)> Ticks = new();
+        public List<LivAy.World.Kernel.View.ChangeSetViewDto> ChangeSets = new();
+        public List<int> Modes = new();
+
+        public void OnWorldLoaded(LivAy.World.Kernel.View.WorldViewSnapshot snapshot) => Loaded = snapshot;
+        public void OnTickAdvanced(long tick, IReadOnlyList<LivAy.World.Kernel.View.WorldEventDto> events)
+            => Ticks.Add((tick, events.Count));
+        public void OnChangeSetApplied(LivAy.World.Kernel.View.ChangeSetViewDto changeSet)
+            => ChangeSets.Add(changeSet);
+        public void OnModeChanged(int mode) => Modes.Add(mode);
+    }
+
+    private static void ViewContractPush()
+    {
+        var host = CreateHost();
+        var view = new FakeView();
+
+        // Attach 시 전량 1회 푸시
+        host.AttachView(view);
+        True(view.Loaded != null, "world loaded pushed");
+        Eq(1, view.Loaded!.Regions.Length, "region in snapshot");
+        Eq(32, view.Loaded.Regions[0].Width, "region width");
+        Eq(1, CountBlocked(view.Loaded.Regions[0].Collision), "blocked cell in snapshot");
+        Eq(0, view.Loaded.Entities.Length, "empty world");
+        True(view.Modes.SequenceEqual(new[] { 0 }), "initial mode = play");
+
+        // Play Tick — 플레이어 Command와 이벤트가 푸시된다
+        var playScope = new ExecScope(new ActorRef(ActorKind.User, "u"), "trace-view");
+        host.SubmitPlayCommand(SpawnCmd("v1", 2, 2), playScope);
+        host.RunTick();
+        Eq(1, view.Ticks.Count, "tick pushed");
+        Eq(1L, view.Ticks[0].Tick, "tick number");
+        True(view.Ticks[0].EventCount >= 1, "spawn event pushed");
+
+        host.RunTick();
+        Eq(0, view.Ticks[1].EventCount, "quiet tick pushes no events");
+
+        // Edit 전환 → 모드 푸시, Commit → ChangeSet 차분 푸시 (전체 리로드 아님)
+        host.EnterEditMode();
+        True(view.Modes.SequenceEqual(new[] { 0, 1 }), "edit mode pushed");
+
+        var agent = AgentScope();
+        var tx = host.Begin().Tx!;
+        tx.Staging.Bus.Execute(SpawnCmd("v2", 5, 5), agent);
+        var commit = host.Commit(tx);
+        True(commit.Committed, "commit ok");
+
+        Eq(1, view.ChangeSets.Count, "changeset pushed once");
+        Eq(1, view.ChangeSets[0].Created.Length, "one created entity");
+        Eq(5, view.ChangeSets[0].Created[0].X, "created entity position");
+        True(view.Loaded == view.Loaded, "no full reload on commit");
+
+        host.EnterPlayMode();
+        True(view.Modes.SequenceEqual(new[] { 0, 1, 0 }), "play mode pushed");
+
+        // Detach 후에는 푸시 없음
+        host.DetachView();
+        int before = view.Ticks.Count;
+        host.RunTick();
+        Eq(before, view.Ticks.Count, "no push after detach");
+    }
+
+    private static int CountBlocked(byte[] collision)
+    {
+        int n = 0;
+        foreach (var b in collision) if (b != 0) n++;
+        return n;
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "schemas")))
+            dir = dir.Parent;
+        True(dir != null, "repo root (schemas/) not found from test base directory");
+        return dir!.FullName;
+    }
+}

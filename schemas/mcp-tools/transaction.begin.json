@@ -1,0 +1,34 @@
+{
+  "name": "transaction.begin",
+  "description": "Staging Transaction 시작 (ADR-016). Edit 모드 필수, 중첩 불가. 이후 모든 쓰기 Tool은 txId를 요구한다 (D-06).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "worldId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "snapshotIdBefore": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "txId"
+    ],
+    "additionalProperties": false
+  }
+}

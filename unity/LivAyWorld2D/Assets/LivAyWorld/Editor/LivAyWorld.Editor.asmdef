@@ -1,0 +1,18 @@
+{
+  "name": "LivAyWorld.Editor",
+  "rootNamespace": "LivAy.World.View.Unity2D.EditorTools",
+  "references": [
+    "LivAyWorld.View"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

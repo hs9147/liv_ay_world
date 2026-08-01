@@ -1,0 +1,2 @@
+이 폴더에는 sync-kernel-dll.sh가 생성한 LivAy.World.Kernel.dll이 들어갑니다.
+DLL은 빌드 산출물이므로 저장소에 커밋하지 않습니다 (.gitignore 대상).

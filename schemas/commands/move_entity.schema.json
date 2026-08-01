@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/commands/move_entity.schema.json",
+  "title": "move_entity payload v1",
+  "description": "이동 목표 설정. 실제 이동은 MovementSystem이 Tick마다 수행. 검증: ENTITY_NOT_FOUND / MISSING_COMPONENT(Movement, GridPosition) / OUT_OF_BOUNDS / TILE_BLOCKED.",
+  "type": "object",
+  "properties": {
+    "entity": {
+      "$ref": "../common.schema.json#/definitions/entityId"
+    },
+    "tx": {
+      "type": "integer"
+    },
+    "ty": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "entity",
+    "tx",
+    "ty"
+  ],
+  "additionalProperties": false
+}

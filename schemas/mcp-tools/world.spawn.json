@@ -1,0 +1,60 @@
+{
+  "name": "world.spawn",
+  "description": "Entity 생성 (Staging 대상). commands/spawn_entity.schema.json과 동일 검증.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "regionId": {
+        "type": "string"
+      },
+      "pos": {
+        "$ref": "../common.schema.json#/definitions/gridPos"
+      },
+      "components": {
+        "type": "array",
+        "items": {
+          "$ref": "../common.schema.json#/definitions/componentRef"
+        }
+      }
+    },
+    "required": [
+      "txId",
+      "regionId",
+      "pos"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "success",
+          "rejected"
+        ]
+      },
+      "entityIds": {
+        "type": "array",
+        "items": {
+          "$ref": "../common.schema.json#/definitions/entityId"
+        }
+      },
+      "errorCode": {
+        "type": "string"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "additionalProperties": false
+  }
+}

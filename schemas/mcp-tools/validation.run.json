@@ -1,0 +1,34 @@
+{
+  "name": "validation.run",
+  "description": "Staging 검증. scopes 미지정 시 world+navigation (Commit 전 필수 경로).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "txId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "transaction.begin이 발급한 Transaction ID"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "schema",
+            "world",
+            "navigation",
+            "runtime",
+            "plugin"
+          ]
+        }
+      }
+    },
+    "required": [
+      "txId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "$ref": "../common.schema.json#/definitions/validationReport"
+  }
+}

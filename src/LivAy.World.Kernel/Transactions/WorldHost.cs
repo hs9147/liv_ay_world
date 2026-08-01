@@ -1,0 +1,281 @@
+using System;
+using System.Collections.Generic;
+using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Commands;
+using LivAy.World.Kernel.Ecs;
+using LivAy.World.Kernel.Hashing;
+using LivAy.World.Kernel.Validation;
+using LivAy.World.Kernel.WorldModel;
+
+namespace LivAy.World.Kernel.Transactions
+{
+    public enum WorldMode { Play = 0, Edit = 1 }
+
+    public sealed class TransactionHandle
+    {
+        public string TxId { get; }
+        /// <summary>Agent 쓰기·Fast Simulation·Validation의 대상. Live는 불변.</summary>
+        public KernelRuntime Staging { get; }
+        public string SnapshotIdBefore { get; }
+
+        internal TransactionHandle(string txId, KernelRuntime staging, string snapshotIdBefore)
+        {
+            TxId = txId;
+            Staging = staging;
+            SnapshotIdBefore = snapshotIdBefore;
+        }
+    }
+
+    public sealed class ChangeSet
+    {
+        public string ChangeSetId = "";
+        public List<EntityId> Created { get; } = new List<EntityId>();
+        public List<EntityId> Destroyed { get; } = new List<EntityId>();
+        public List<EntityId> Updated { get; } = new List<EntityId>();
+        public List<string> ChangedGlobalKeys { get; } = new List<string>();
+        public List<string> ChangedRegions { get; } = new List<string>();
+        public string SnapshotIdBefore = "";
+        public string SnapshotIdAfter = "";
+    }
+
+    public sealed class TxBeginResult
+    {
+        public bool Ok;
+        public string? ErrorCode;
+        public TransactionHandle? Tx;
+    }
+
+    public sealed class CommitResult
+    {
+        public bool Committed;
+        public string? ErrorCode;
+        public ChangeSet? Changes;
+        public ValidationReport? Validation;
+    }
+
+    /// <summary>
+    /// 프로세스 내 월드 1개의 소유자 (ADR-016).
+    /// Play: Tick 진행 + 플레이어 입력. Agent는 읽기 전용.
+    /// Edit: Tick 정지(View 소관). Agent 쓰기 Transaction은 Edit에서만.
+    /// Staging = 커널 딥 클론 + 해시 동등성 검증 (D-05 개정: 직렬화 왕복은
+    /// K-3 예산 초과 — 측정 근거). Commit = Validation → 원자 교체 → ChangeSet.
+    /// </summary>
+    public sealed class WorldHost
+    {
+        private readonly ValidationService _validation;
+        private int _txCounter;
+
+        public KernelRuntime Live { get; private set; }
+        public WorldMode Mode { get; private set; } = WorldMode.Play;
+        public TransactionHandle? ActiveTx { get; private set; }
+        public ChangeSet? LastChangeSet { get; private set; }
+
+        public WorldHost(KernelRuntime live)
+        {
+            Live = live;
+            _validation = new ValidationService();
+            _validation.Register(new WorldValidator());
+        }
+
+        public ValidationService Validation => _validation;
+
+        // ── View Contract (설계서 §9.1) — 단방향 푸시 ──
+
+        private View.IViewProjection? _view;
+        private long _lastPushedEventSeq;
+
+        /// <summary>View를 연결하고 현재 상태를 1회 전량 푸시한다.</summary>
+        public void AttachView(View.IViewProjection view)
+        {
+            _view = view;
+            _lastPushedEventSeq = Live.World.EventSeq;
+            view.OnWorldLoaded(View.ViewProjector.Snapshot(Live.World));
+            view.OnModeChanged((int)Mode);
+        }
+
+        public void DetachView() => _view = null;
+
+        /// <summary>Play 모드 Tick 1회 실행 후 신규 이벤트를 View에 푸시한다.</summary>
+        public void RunTick()
+        {
+            Live.Simulator.RunTick();
+            if (_view == null)
+                return;
+
+            var events = new List<View.WorldEventDto>();
+            foreach (var e in Live.World.Events.All())
+                if (e.Seq > _lastPushedEventSeq)
+                    events.Add(View.ViewProjector.Event(e));
+            _lastPushedEventSeq = Live.World.EventSeq;
+            _view.OnTickAdvanced(Live.World.Tick, events);
+        }
+
+        // ── 모드 전환 ──
+
+        public void EnterEditMode()
+        {
+            if (Mode == WorldMode.Edit)
+                return;
+            // Play 큐의 미처리 입력은 flush 후 전환 (설계서 §5.1)
+            if (Live.Simulator.PendingCommandCount > 0)
+                RunTick();
+            Mode = WorldMode.Edit;
+            _view?.OnModeChanged((int)Mode);
+        }
+
+        public (bool Ok, string? ErrorCode) EnterPlayMode()
+        {
+            if (ActiveTx != null)
+                return (false, ErrorCodes.TxAlreadyActive);
+            Mode = WorldMode.Play;
+            _view?.OnModeChanged((int)Mode);
+            return (true, null);
+        }
+
+        /// <summary>플레이어 입력 경로. Edit 모드 중에는 거절한다 (ADR-016).</summary>
+        public CommandResult SubmitPlayCommand(CommandEnvelope cmd, ExecScope scope)
+        {
+            if (Mode == WorldMode.Edit)
+                return CommandResult.Fail(cmd.CommandId, ErrorCodes.WorldInEditMode,
+                    "Edit 모드 중에는 플레이어 Command를 받지 않는다");
+            Live.Simulator.Submit(cmd, scope);
+            return CommandResult.Ok(cmd.CommandId);
+        }
+
+        // ── Transaction ──
+
+        public TxBeginResult Begin()
+        {
+            if (Mode != WorldMode.Edit)
+                return new TxBeginResult { Ok = false, ErrorCode = ErrorCodes.EditModeRequired };
+            if (ActiveTx != null)
+                return new TxBeginResult { Ok = false, ErrorCode = ErrorCodes.TxAlreadyActive };
+
+            ulong liveHash = Live.World.ComputeStateHash();
+            var stagingWorld = Live.World.Clone();
+            if (stagingWorld.ComputeStateHash() != liveHash)
+                throw new InvalidOperationException(
+                    "staging clone 정합성 실패 — Component.Clone/Hash 구현 누락 의심 (D-05)");
+
+            var staging = KernelBootstrap.CreateAround(stagingWorld, isStaging: true);
+            var tx = new TransactionHandle(
+                $"tx_{++_txCounter}",
+                staging,
+                $"snap_{Live.World.Tick}_{liveHash:x8}");
+            ActiveTx = tx;
+            return new TxBeginResult { Ok = true, Tx = tx };
+        }
+
+        public CommitResult Commit(TransactionHandle tx)
+        {
+            if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
+                return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxNotFound };
+
+            // 1) Commit 전 최종 Validation (error 있으면 거절 — Tx는 유지, Harness가 rollback/replan 결정)
+            var report = _validation.Run(tx.Staging.World, ValidationScope.World);
+            if (!report.Passed)
+                return new CommitResult
+                {
+                    Committed = false,
+                    ErrorCode = ErrorCodes.ValidationFailed,
+                    Validation = report,
+                };
+
+            // 2) ChangeSet = 정렬 순회 diff (D-05 개정: 이벤트 링버퍼 유한 → 로그 유래는 누락 위험)
+            var changes = DiffChangeSet(Live.World, tx.Staging.World);
+            changes.SnapshotIdBefore = tx.SnapshotIdBefore;
+            changes.SnapshotIdAfter =
+                $"snap_{tx.Staging.World.Tick}_{tx.Staging.World.ComputeStateHash():x8}";
+            changes.ChangeSetId = $"chg_{tx.TxId}";
+
+            // 3) 원자 교체 — Staging 런타임을 비스테이징으로 재조립, Command Log 이력 승계
+            var promoted = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);
+            promoted.Bus.ImportExecutedLog(Live.Bus.ExecutedLog);
+            promoted.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
+            Live = promoted;
+            ActiveTx = null;
+            LastChangeSet = changes;
+
+            // View에는 전체 리로드가 아니라 ChangeSet 차분을 전달한다 (설계서 §5.2)
+            _lastPushedEventSeq = Live.World.EventSeq;
+            _view?.OnChangeSetApplied(View.ViewProjector.ChangeSet(Live.World, changes));
+
+            return new CommitResult { Committed = true, Changes = changes, Validation = report };
+        }
+
+        public bool Rollback(TransactionHandle tx)
+        {
+            if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
+                return false;
+            ActiveTx = null;   // Staging 폐기. Live 무변경.
+            return true;
+        }
+
+        // ── Diff ──
+
+        private static ChangeSet DiffChangeSet(WorldState before, WorldState after)
+        {
+            var changes = new ChangeSet();
+
+            var beforeHashes = EntityHashes(before);
+            var afterHashes = EntityHashes(after);
+
+            foreach (var kv in afterHashes)
+            {
+                if (!beforeHashes.TryGetValue(kv.Key, out var prev))
+                    changes.Created.Add(kv.Key);
+                else if (prev != kv.Value)
+                    changes.Updated.Add(kv.Key);
+            }
+            foreach (var kv in beforeHashes)
+                if (!afterHashes.ContainsKey(kv.Key))
+                    changes.Destroyed.Add(kv.Key);
+
+            changes.Created.Sort();
+            changes.Updated.Sort();
+            changes.Destroyed.Sort();
+
+            foreach (var kv in after.Globals)
+                if (!before.Globals.TryGetValue(kv.Key, out var prev) || prev != kv.Value)
+                    changes.ChangedGlobalKeys.Add(kv.Key);
+            foreach (var kv in before.Globals)
+                if (!after.Globals.ContainsKey(kv.Key))
+                    changes.ChangedGlobalKeys.Add(kv.Key);
+
+            foreach (var kv in after.Regions)
+            {
+                if (!before.Regions.TryGetValue(kv.Key, out var prevRegion))
+                {
+                    changes.ChangedRegions.Add(kv.Key);
+                    continue;
+                }
+                var a = prevRegion.ExportCollision();
+                var b = kv.Value.ExportCollision();
+                if (a.Length != b.Length) { changes.ChangedRegions.Add(kv.Key); continue; }
+                for (int i = 0; i < a.Length; i++)
+                    if (a[i] != b[i]) { changes.ChangedRegions.Add(kv.Key); break; }
+            }
+
+            return changes;
+        }
+
+        /// <summary>Entity별 결합 Component 해시. 양쪽 모두 Store 사전순·EntityId 오름차순이라 비교 가능.</summary>
+        private static Dictionary<EntityId, ulong> EntityHashes(WorldState world)
+        {
+            var map = new Dictionary<EntityId, ulong>();
+            foreach (var store in world.Components.Ordered())
+            {
+                foreach (var kv in store.OrderedBoxed())
+                {
+                    var h = new StateHasher();
+                    h.Add(store.SchemaName);
+                    kv.Value.HashInto(h);
+                    map[kv.Key] = map.TryGetValue(kv.Key, out var cur)
+                        ? (cur ^ h.Hash) * Fnv1a.Prime
+                        : h.Hash;
+                }
+            }
+            return map;
+        }
+    }
+}

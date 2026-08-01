@@ -1,0 +1,57 @@
+{
+  "name": "world.get_region",
+  "description": "Region 조회 (크기, 스폰 포인트, Entity 수, 차단 셀 통계).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "regionId": {
+        "type": "string"
+      },
+      "detail": {
+        "$ref": "../common.schema.json#/definitions/detailLevel"
+      }
+    },
+    "required": [
+      "worldId",
+      "regionId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "regionId": {
+        "type": "string"
+      },
+      "width": {
+        "type": "integer"
+      },
+      "height": {
+        "type": "integer"
+      },
+      "entityCount": {
+        "type": "integer"
+      },
+      "blockedCount": {
+        "type": "integer"
+      },
+      "spawnPoints": {
+        "type": "array",
+        "items": {
+          "$ref": "../common.schema.json#/definitions/gridPos"
+        }
+      }
+    },
+    "required": [
+      "regionId",
+      "width",
+      "height",
+      "entityCount"
+    ],
+    "additionalProperties": false
+  }
+}

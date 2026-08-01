@@ -1,0 +1,50 @@
+{
+  "name": "spatial.find_path",
+  "description": "그리드 경로 탐색 (정수 A*, 결정론). Tick당 작업 예산은 커널이 집행 (KR-6).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "regionId": {
+        "type": "string"
+      },
+      "from": {
+        "$ref": "../common.schema.json#/definitions/gridPos"
+      },
+      "to": {
+        "$ref": "../common.schema.json#/definitions/gridPos"
+      }
+    },
+    "required": [
+      "worldId",
+      "regionId",
+      "from",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "found": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "array",
+        "items": {
+          "$ref": "../common.schema.json#/definitions/gridPos"
+        }
+      },
+      "cost": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "found"
+    ],
+    "additionalProperties": false
+  }
+}

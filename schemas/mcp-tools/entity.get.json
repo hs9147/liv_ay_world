@@ -1,0 +1,44 @@
+{
+  "name": "entity.get",
+  "description": "단일 Entity의 Component 전체 조회. Component 데이터는 components/{schema}.schema.json 형식.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "entityId": {
+        "$ref": "../common.schema.json#/definitions/entityId"
+      },
+      "detail": {
+        "$ref": "../common.schema.json#/definitions/detailLevel"
+      }
+    },
+    "required": [
+      "worldId",
+      "entityId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "$ref": "../common.schema.json#/definitions/entityId"
+      },
+      "components": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object"
+        },
+        "description": "schemaName → component data"
+      }
+    },
+    "required": [
+      "id",
+      "components"
+    ],
+    "additionalProperties": false
+  }
+}

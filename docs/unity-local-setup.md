@@ -1,0 +1,102 @@
+# Unity 2D View 로컬 실행 가이드
+
+> 대상: Unity **6000.3.20f1** (macOS Apple Silicon LTS)
+> 관련: 설계서 §9.1~9.2 (View Contract·Unity View), D-13 (엔진 전략), 성능가이드라인 §1.2 (V-1~V-5)
+
+이 저장소는 커널·Headless를 컨테이너에서 개발하고, Unity View는 **로컬 머신에서 실행·확인**하는 분업 구조다. 커널 소스를 Unity 프로젝트에 복제하지 않고 **빌드된 DLL만 전달**한다 (설계서 §1.3).
+
+---
+
+## 1. 최초 1회 설정
+
+```bash
+# 저장소 루트에서
+git checkout claude/liv-ay-world-proposal-review-vlp5ly
+
+# 1) 커널 빌드 + Unity Plugins로 복사 (.NET 8 SDK 필요)
+./unity/sync-kernel-dll.sh
+```
+
+산출물: `unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/LivAy.World.Kernel.dll`
+(빌드 산출물이므로 커밋 대상이 아니다 — 코드를 수정할 때마다 이 스크립트를 다시 실행한다.)
+
+```
+# 2) Unity Hub에서 프로젝트 열기
+#    Add → unity/LivAyWorld2D 폴더 선택 → Unity 6000.3.20f1로 열기
+```
+
+`ProjectSettings/ProjectVersion.txt`와 `Packages/manifest.json`만 저장소에 있고 나머지 ProjectSettings는 Unity가 최초 실행 시 기본값으로 생성한다.
+
+```
+# 3) 데모 씬 생성 (씬 파일은 코드로 생성 — YAML 수작업 관리 회피)
+#    메뉴: LivAy → Create Demo Scene
+#    → Assets/Scenes/LivAyWorldDemo.unity 생성 후 자동으로 열림
+```
+
+```
+# 4) Play 버튼
+```
+
+## 2. 조작
+
+| 입력 | 동작 |
+|---|---|
+| 좌클릭 | Entity 선택 |
+| 우클릭 | 선택된 Entity를 클릭 위치로 이동 (move_entity Command 발행) |
+| `Tab` | Play ↔ Edit 모드 전환 |
+| 방향키 | 카메라 이동 |
+| 마우스 휠 | 줌 |
+
+화면 좌상단 Debug Inspector에 모드·tick·엔티티 수·**StateHash**·최근 이벤트가 표시된다.
+
+## 3. 확인해야 할 것 (Phase 3 검증 항목)
+
+1. **Tick 진행**: Play 모드에서 tick이 15 TPS로 증가하고, 이동 명령을 준 Entity가 격자를 따라 움직인다.
+2. **차단 타일**: 중앙 십자벽(붉은 타일)을 통과하지 않고 우회하거나 `MOVE_BLOCKED`로 멈춘다.
+3. **Edit 모드 게이트**: `Tab`으로 Edit 전환 후 우클릭 이동 → Inspector에 `거절: WORLD_IN_EDIT_MODE`가 표시되고 tick이 멈춘다 (ADR-016).
+4. **StateHash 안정성**: 동일 조작을 반복했을 때 같은 tick에서 같은 해시가 나온다.
+5. **풀링**: 반복 생성·제거 시 GC 스파이크가 없다 (V-3).
+
+## 4. 성능 프로파일링 (V-1~V-5)
+
+성능가이드라인 §1.2의 View 예산을 로컬에서 측정한다. Window → Analysis → Profiler:
+
+| ID | 항목 | 예산 | 측정 방법 |
+|---|---|---:|---|
+| V-1 | ChangeSet 적용 | < 2ms/frame | Edit 모드에서 Agent 커밋 시 프레임 스파이크 |
+| V-2 | Tick 이벤트 반영 | < 2ms/frame | Play 중 CPU Usage → WorldViewRoot.Update |
+| V-3 | GC 할당 (정상 상태) | ≈ 0 | Profiler → Memory → GC Alloc/frame |
+| V-4 | 프레임률 (1,000 엔티티) | 60fps (최저 30) | WorldViewRoot의 Width/Height를 키우고 측정 |
+| V-5 | Edit↔Play 전환 | < 500ms | Tab 전환 시 프레임 정지 시간 |
+
+결과는 성능가이드라인 §8 개정 이력에 기록한다 — 이것이 **D-13의 "성능 저하 미미" 가정에 대한 최종 검증**이다.
+
+## 5. 코드 수정 흐름
+
+- **커널 수정** → 컨테이너에서 작업 → `./unity/sync-kernel-dll.sh` → Unity가 자동 재임포트
+- **View 수정** → `unity/LivAyWorld2D/Assets/LivAyWorld/View/*.cs` 직접 편집
+  → 커밋 전 컨테이너에서 컴파일 검증:
+  ```bash
+  dotnet build tools/unity-compile-check -c Release
+  ```
+  이 프로젝트는 Unity API 스텁(`tools/unity-compile-check/UnityStubs.cs`)을 써서
+  Unity 없이 View 코드의 문법·타입 오류를 잡는다. 스텁에 없는 Unity API를 쓰면
+  컴파일이 실패하므로, 그때 스텁에 해당 시그니처를 추가한다.
+
+## 6. 알려진 제약 (MVP 범위)
+
+- **아트 자산 없음**: 스프라이트는 런타임에 절차적으로 생성한 색상 사각형이다. 논리 Asset ID(`VisualRef`)는 계약에 실려 오지만 실제 Asset Profile 해석(Addressables 연동)은 후속 구현이다.
+- **데모 월드는 코드 생성**: `WorldViewRoot.BuildDemoHost()`가 십자벽 월드를 만든다. WorldSpec JSON 로딩은 Headless CLI가 담당하며, Unity 측 로더는 Headless↔Unity State Hash 대조 단계에서 추가한다.
+- **입력은 레거시 Input Manager 사용**: 동작하지 않으면 Edit → Project Settings → Player → Active Input Handling을 `Both`로 설정한다.
+- **Unity 물리 미사용**: 충돌 판정은 전부 커널의 Grid 판정이다 (ADR-002). Tilemap에 Collider를 붙이지 않는다.
+
+## 7. 문제가 생기면
+
+| 증상 | 원인·조치 |
+|---|---|
+| `LivAy.World.Kernel` 타입을 찾을 수 없음 | `sync-kernel-dll.sh` 미실행. 실행 후 Unity에서 Assets → Reimport All |
+| 씬이 비어 있음 | LivAy → Create Demo Scene 실행 안 함 |
+| 클릭이 반응하지 않음 | Active Input Handling을 `Both`로 (§6) |
+| tick이 0에서 멈춤 | Edit 모드일 수 있음 — `Tab`으로 Play 전환 |
+
+에러 로그를 그대로 전달해 주면 컨테이너 측에서 수정해 커밋한다.

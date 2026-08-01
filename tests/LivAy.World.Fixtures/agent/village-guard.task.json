@@ -1,0 +1,12 @@
+{
+  "taskId": "task_guard_001",
+  "actor": { "type": "user", "id": "creator_01" },
+  "goal": "마을 북쪽 입구에 경비병 2명을 배치한다.",
+  "worldId": "village",
+  "constraints": { "maxCommands": 20, "maxEntities": 10, "maxToolCalls": 50 },
+  "successCriteria": [
+    "entity_count >= 2",
+    "entity_exists_at main:12,3",
+    "path_exists main:0,0:20,20"
+  ]
+}

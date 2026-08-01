@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/VisualRef.schema.json",
+  "title": "VisualRef v1",
+  "description": "표현 자산의 논리 참조. 실제 자산 해석은 View의 Asset Profile 소관 (D-13 가드레일 3).",
+  "type": "object",
+  "properties": {
+    "asset": {
+      "type": "string",
+      "description": "논리 Asset ID (예: character.villager_01)"
+    }
+  },
+  "required": [
+    "asset"
+  ],
+  "additionalProperties": false
+}

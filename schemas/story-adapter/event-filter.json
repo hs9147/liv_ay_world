@@ -1,0 +1,16 @@
+{
+  "description": "World Event → 스토리 컨텍스트 통과 규칙 (설계서 §10.2 ④). 앱 셸이 이 목록으로 필터링해 backend에 요약 전달한다. '*' 접미사는 프리픽스 매치.",
+  "pass": [
+    "REGION_ENTERED",
+    "ENTITY_DESTROYED",
+    "story.*",
+    "interaction.*"
+  ],
+  "summaryOnly": [
+    "ENTITY_MOVED"
+  ],
+  "block": [
+    "*"
+  ],
+  "order": "pass → summaryOnly → block (첫 매치 적용)"
+}

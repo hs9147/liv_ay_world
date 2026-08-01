@@ -1,0 +1,86 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/common.schema.json",
+  "title": "공통 타입 정의",
+  "description": "모든 스키마가 공유하는 기본 타입. Fx는 밀리 단위 고정소수점 raw(long), 좌표는 정수 그리드 (ADR-015).",
+  "definitions": {
+    "fxRaw": {
+      "type": "integer",
+      "description": "고정소수점 raw 값. 실수값 × 1000 (예: 1.5 → 1500)"
+    },
+    "gridPos": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "integer" },
+        "y": { "type": "integer" }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "entityId": {
+      "type": "string",
+      "pattern": "^e[0-9]+g[0-9]+$",
+      "description": "Entity 표기: e{Index}g{Generation}"
+    },
+    "spatialMode": {
+      "type": "string",
+      "enum": ["grid2d", "free2d", "grid3d", "free3d"],
+      "description": "MVP는 grid2d만 구현. 나머지는 예약 (기획서 §5.3)"
+    },
+    "detailLevel": {
+      "type": "string",
+      "enum": ["summary", "standard", "full"]
+    },
+    "actorKind": {
+      "type": "string",
+      "enum": ["user", "ai_agent", "plugin", "test", "system"]
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "componentRef": {
+      "type": "object",
+      "description": "스키마 이름으로 식별되는 Component 데이터 (components/{schema}.schema.json 참조)",
+      "properties": {
+        "schema": { "type": "string" },
+        "d": { "type": "object" }
+      },
+      "required": ["schema", "d"],
+      "additionalProperties": false
+    },
+    "validationIssue": {
+      "type": "object",
+      "properties": {
+        "validatorId": { "type": "string" },
+        "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "target": {
+          "type": "object",
+          "properties": {
+            "entityId": { "$ref": "#/definitions/entityId" },
+            "regionId": { "type": "string" },
+            "pos": { "$ref": "#/definitions/gridPos" }
+          },
+          "additionalProperties": false
+        },
+        "autoFixApplied": { "type": "boolean" }
+      },
+      "required": ["validatorId", "severity", "code", "message"],
+      "additionalProperties": false
+    },
+    "validationReport": {
+      "type": "object",
+      "properties": {
+        "passed": { "type": "boolean", "description": "severity=error가 0건이면 true" },
+        "issues": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/validationIssue" }
+        }
+      },
+      "required": ["passed", "issues"],
+      "additionalProperties": false
+    }
+  }
+}

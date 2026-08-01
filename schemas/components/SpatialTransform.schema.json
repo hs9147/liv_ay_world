@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/components/SpatialTransform.schema.json",
+  "title": "SpatialTransform v1",
+  "description": "논리 위치·회전·스케일. 2D는 z=0, 회전은 밀리도(0~359999). 값은 표현용이며 권위 판정은 GridPosition (ADR-015).",
+  "type": "object",
+  "properties": {
+    "px": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    },
+    "py": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    },
+    "z": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    },
+    "rot": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 359999,
+      "description": "밀리도"
+    },
+    "sx": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    },
+    "sy": {
+      "$ref": "../common.schema.json#/definitions/fxRaw"
+    }
+  },
+  "required": [
+    "px",
+    "py",
+    "z",
+    "rot",
+    "sx",
+    "sy"
+  ],
+  "additionalProperties": false
+}

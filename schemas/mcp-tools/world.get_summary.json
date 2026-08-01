@@ -1,0 +1,58 @@
+{
+  "name": "world.get_summary",
+  "description": "월드 요약 조회. Agent Context Loading의 기본 진입점 — 전체 덤프 금지 원칙 (기획서 §4.1).",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "detail": {
+        "$ref": "../common.schema.json#/definitions/detailLevel"
+      }
+    },
+    "required": [
+      "worldId"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "worldId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "tick": {
+        "type": "integer"
+      },
+      "spatialMode": {
+        "$ref": "../common.schema.json#/definitions/spatialMode"
+      },
+      "regionCount": {
+        "type": "integer"
+      },
+      "entityCount": {
+        "type": "integer"
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "stateHash": {
+        "type": "string",
+        "description": "16진수 64비트"
+      }
+    },
+    "required": [
+      "worldId",
+      "tick",
+      "regionCount",
+      "entityCount"
+    ],
+    "additionalProperties": false
+  }
+}
