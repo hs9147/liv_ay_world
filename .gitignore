@@ -12,3 +12,6 @@ unity/LivAyWorld2D/UserSettings/
 unity/LivAyWorld2D/Build/
 unity/LivAyWorld2D/*.csproj
 unity/LivAyWorld2D/*.sln
+
+# macOS
+.DS_Store
