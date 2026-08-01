@@ -2,6 +2,7 @@
 
 > 상위 문서: `liv_ay_world_통합기획서_v1.5.md` (1차 확정). 본 문서는 기획서의 3 Plane 구조와 ADR-001~018을 구현 가능한 수준으로 구체화한다. 제품 범위·정책이 충돌하면 기획서가 우선한다.
 > 관련 문서: `엔진전략_비교보고_Unity전용_vs_Unreal병행_v1.0.md` — D-13(엔진 전략)의 결정 근거.
+> 관련 문서: `성능가이드라인_v1.0.md` — 성능 예산·CI 게이트·코딩 규칙의 정본 (지속 관리).
 >
 > 대상 독자: Kernel/Agent/View 구현 담당 엔지니어.
 
@@ -630,6 +631,7 @@ livay-world-cli
   run       --world <spec> --ticks N --tps max        # 시뮬레이션 실행, 결과 JSON
   replay    --world <id> --from <snapshotId>          # Replay + Hash 대조
   scenario  --file <scenario.yaml>                    # 기획서 §14.3 형식의 시나리오 테스트
+  bench     --suite core --json out.json              # 성능가이드라인 §2의 CI 게이트
   agent     --task <task.json> [--mock-llm fixtures]  # WorldTask 실행 (CI용)
   mcp-serve --stdio                                   # 개발용 MCP 서버 (후속)
 ```
@@ -755,6 +757,7 @@ schemas/
 | 스레딩 | WorldState는 단일 스레드 소유(WorldHost). Agent의 LLM 대기는 async지만 Tool 호출은 WorldHost 스레드로 마샬링 |
 | 설정 | `world-host.config.json`: tick rate, snapshot 주기, 예산 기본값, plugin 목록 |
 | 다국어 | Kernel 메시지는 코드만. 사용자 문구는 View에서 error-codes 매핑 |
+| 성능 | 예산·CI 게이트·핫패스 코딩 규칙은 `성능가이드라인_v1.0.md`가 정본. 벤치 없는 최적화 PR, 게이트 없는 기능 PR 반려 |
 
 ---
 
