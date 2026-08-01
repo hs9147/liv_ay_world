@@ -22,6 +22,9 @@ dotnet run --project "$CLI" -c Release --no-build -- verify-slice
 echo "== bench (성능 게이트) =="
 dotnet run --project "$CLI" -c Release --no-build -- bench
 
+echo "== parity (Headless 기준 해시) =="
+dotnet run --project "$CLI" -c Release --no-build -- parity
+
 echo "== agent (mock LLM) =="
 dotnet run --project "$CLI" -c Release --no-build -- agent \
   --world "$FIXTURES/village-guard.world.json" \

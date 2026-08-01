@@ -18,4 +18,12 @@ fi
 mkdir -p "$PLUGINS"
 cp "$SRC" "$PLUGINS/"
 echo "복사 완료: $PLUGINS/LivAy.World.Kernel.dll"
+
+# parity 시나리오는 Headless와 Unity가 같은 파일을 써야 의미가 있다 —
+# tests/ 아래를 단일 원본으로 두고 Unity Assets로 복사한다.
+FIXTURES="unity/LivAyWorld2D/Assets/LivAyWorld/Fixtures"
+mkdir -p "$FIXTURES"
+cp tests/LivAy.World.Fixtures/parity/basic.parity.txt "$FIXTURES/"
+echo "복사 완료: $FIXTURES/basic.parity.txt"
+
 echo "Unity 에디터가 열려 있다면 자동으로 재임포트됩니다."

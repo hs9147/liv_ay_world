@@ -161,7 +161,19 @@ namespace UnityEngine
         public static float unscaledTime => 0f;
     }
 
-    public static class Debug { public static void Log(object message) { } }
+    public static class Debug
+    {
+        public static void Log(object message) { }
+        public static void LogError(object message) { }
+    }
+
+    public enum RuntimePlatform { OSXEditor }
+
+    public static class Application
+    {
+        public static string unityVersion => string.Empty;
+        public static RuntimePlatform platform => RuntimePlatform.OSXEditor;
+    }
 
     public class GUIStyle
     {

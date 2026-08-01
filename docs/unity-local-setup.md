@@ -57,6 +57,31 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly
 4. **StateHash 안정성**: 동일 조작을 반복했을 때 같은 tick에서 같은 해시가 나온다.
 5. **풀링**: 반복 생성·제거 시 GC 스파이크가 없다 (V-3).
 
+## 3.1 Headless ↔ Unity 결정론 대조 (Phase 3 완료 조건, 성공 기준 1)
+
+동일한 WorldSpec·Seed·Command 순서를 **양쪽 런타임에서 실행해 State Hash가 일치**하는지 확인한다. 시나리오 파싱·실행은 Kernel의 `ParityScenario`가 전담하므로 Headless와 Unity가 문자 그대로 같은 코드를 돌린다 — 로더 구현 차이가 결과에 섞이지 않는다.
+
+```bash
+# 1) Headless 기준 해시 (컨테이너 또는 로컬)
+dotnet run --project src/LivAy.World.View.Headless -c Release -- parity
+```
+
+```
+# 2) Unity에서 같은 시나리오 실행
+#    메뉴: LivAy → Run Parity Check
+#    → Console에 checkpoint별 해시가 출력된다
+```
+
+```bash
+# 3) 대조 — Unity 로그의 final hash를 그대로 넣는다
+dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect <unity_final_hash>
+# → parity: MATCH 이면 통과 (불일치 시 종료 코드 1)
+```
+
+시나리오 원본은 `tests/LivAy.World.Fixtures/parity/basic.parity.txt` 하나이며, `sync-kernel-dll.sh`가 Unity `Assets/LivAyWorld/Fixtures/`로 복사한다. 시나리오를 수정했다면 스크립트를 다시 실행해야 양쪽이 같은 파일을 본다.
+
+**불일치가 나오면** 어느 checkpoint에서 갈라졌는지 먼저 확인한다. checkpoint 0부터 다르면 월드 구성 단계, 뒤에서 갈라지면 시뮬레이션 단계의 문제다. 로그 전체를 전달해 주면 컨테이너 측에서 원인을 좁힌다.
+
 ## 4. 성능 프로파일링 (V-1~V-5)
 
 성능가이드라인 §1.2의 View 예산을 로컬에서 측정한다. Window → Analysis → Profiler:

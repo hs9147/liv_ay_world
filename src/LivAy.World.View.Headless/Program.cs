@@ -13,6 +13,7 @@ public static class Program
                 "bench" => Bench.Run(),
                 "run" => RunWorld(args),
                 "agent" => RunAgent(args),
+                "parity" => RunParity(args),
                 _ => Usage(),
             };
         }
@@ -65,6 +66,31 @@ public static class Program
         return Agent.AgentRunner.Run(world, task, llm, schemas, trace);
     }
 
+    private static int RunParity(string[] args)
+    {
+        string file = Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/parity/basic.parity.txt");
+        string? expected = null;
+        for (int i = 1; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--file") file = args[i + 1];
+            if (args[i] == "--expect") expected = args[i + 1];
+        }
+
+        var result = LivAy.World.Kernel.Parity.ParityScenario.Run(File.ReadAllText(file));
+        Console.WriteLine(LivAy.World.Kernel.Parity.ParityScenario.Format(result));
+
+        if (expected == null)
+            return 0;
+
+        string actual = result.FinalHash.ToString("x16");
+        bool match = string.Equals(actual, expected.Trim(), StringComparison.OrdinalIgnoreCase);
+        Console.WriteLine(match
+            ? "parity: MATCH"
+            : $"parity: MISMATCH (expected {expected.Trim()}, got {actual})");
+        return match ? 0 : 1;
+    }
+
     internal static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -83,6 +109,8 @@ public static class Program
         Console.WriteLine("  run --world <spec.json> [--ticks N]  WorldSpec 실행");
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");
         Console.WriteLine("        [--trace out.jsonl]          WorldTask 실행 (Phase 2 CI)");
+        Console.WriteLine("  parity [--file <scenario.txt>] [--expect <hash>]");
+        Console.WriteLine("                                     Headless↔Unity 결정론 대조");
         return 2;
     }
 }

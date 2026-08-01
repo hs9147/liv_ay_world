@@ -36,6 +36,7 @@ public static class Program
         ("Agent: 성공 기준 미충족 → Rollback", AgentCriteriaRollback),
         ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
         ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
+        ("Parity: 시나리오 재현성·오류 검출", ParityScenarioStability),
     };
 
     public static int Main()
@@ -808,6 +809,42 @@ public static class Program
         int before = view.Ticks.Count;
         host.RunTick();
         Eq(before, view.Ticks.Count, "no push after detach");
+    }
+
+    /// <summary>
+    /// parity 시나리오가 실행마다 동일한 해시를 내는지 확인한다. Unity 대조의 전제이며,
+    /// 여기서 흔들리면 Unity 쪽 불일치를 논할 수 없다.
+    /// </summary>
+    private static void ParityScenarioStability()
+    {
+        string path = Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/parity/basic.parity.txt");
+        string text = File.ReadAllText(path);
+
+        var a = LivAy.World.Kernel.Parity.ParityScenario.Run(text);
+        var b = LivAy.World.Kernel.Parity.ParityScenario.Run(text);
+
+        Eq(3, a.Checkpoints.Count, "checkpoint count");
+        Eq(a.FinalHash, b.FinalHash, "final hash reproducible");
+        for (int i = 0; i < a.Checkpoints.Count; i++)
+        {
+            Eq(a.Checkpoints[i].Hash, b.Checkpoints[i].Hash, $"checkpoint {i} hash");
+            Eq(a.Checkpoints[i].Tick, b.Checkpoints[i].Tick, $"checkpoint {i} tick");
+            Eq(3, a.Checkpoints[i].AliveEntities, $"checkpoint {i} entities");
+        }
+        // 체크포인트마다 상태가 달라야 시나리오가 의미를 갖는다
+        True(a.Checkpoints[0].Hash != a.Checkpoints[1].Hash, "checkpoints must differ");
+
+        // 잘못된 시나리오는 행 번호와 함께 거절된다
+        try
+        {
+            LivAy.World.Kernel.Parity.ParityScenario.Run("world w 1\nbogus 1 2\n");
+            throw new Exception("unknown directive must throw");
+        }
+        catch (FormatException e)
+        {
+            True(e.Message.Contains("2행"), $"line number in error: {e.Message}");
+        }
     }
 
     private static int CountBlocked(byte[] collision)

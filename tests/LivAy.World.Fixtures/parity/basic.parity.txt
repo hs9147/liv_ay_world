@@ -1,0 +1,37 @@
+# Headless ↔ Unity 결정론 대조 시나리오 (성공 기준 1)
+# 양쪽에서 동일한 checkpoint 해시가 나와야 한다.
+#   Headless : ./livay-world-cli parity --file <이 파일>
+#   Unity    : 메뉴 LivAy → Run Parity Check
+
+world parity_basic 20260801
+
+region main 24 24
+
+# 중앙 세로벽 — 우회 경로 판정을 강제한다
+block 12 6
+block 12 7
+block 12 8
+block 12 9
+block 12 10
+block 12 11
+block 12 12
+block 12 13
+
+# 서로 다른 속도 — 밀리타일 누적 로직까지 대조 대상에 넣는다
+spawn main 2 10 speed=400 tags=npc,guard
+spawn main 3 12 speed=1000 tags=npc,civilian
+spawn main 21 21 speed=250 tags=prop
+
+# 벽을 사이에 둔 이동 (축 우선순위 X→Y와 MOVE_BLOCKED 경로 검증)
+move @0 20 10
+move @1 20 12
+move @2 4 4
+
+tick 10
+checkpoint
+
+tick 20
+checkpoint
+
+tick 40
+checkpoint
