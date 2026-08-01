@@ -1,6 +1,7 @@
 # liv_ay_world 아키텍처 설계서 v1.0
 
 > 상위 문서: `liv_ay_world_통합기획서_v1.5.md` (1차 확정). 본 문서는 기획서의 3 Plane 구조와 ADR-001~018을 구현 가능한 수준으로 구체화한다. 제품 범위·정책이 충돌하면 기획서가 우선한다.
+> 관련 문서: `엔진전략_비교보고_Unity전용_vs_Unreal병행_v1.0.md` — D-13(엔진 전략)의 결정 근거.
 >
 > 대상 독자: Kernel/Agent/View 구현 담당 엔지니어.
 
@@ -598,6 +599,14 @@ public interface IInputSink           // View → Kernel 단방향
 
 View가 아는 Kernel 타입은 이 두 인터페이스와 DTO뿐이다. ChangeSet 차분 적용이 실패하면 View는 스스로 보정하지 않고 전체 리로드(`OnWorldLoaded`)를 요청한다 — View 상태는 언제든 버려도 되는 캐시다.
 
+**엔진 독립성 가드레일 (D-13)** — 인프로세스 DTO 전달의 성능 비용이 미미하다는 가정 하에 채택하며, Phase 3(Unity 2D View)에서 프로파일링으로 검증한다:
+
+1. View Contract를 통과하는 모든 타입은 **직렬화 가능한 DTO**다. 콜백 객체·델리게이트·Kernel 내부 참조를 계약에 추가하지 않는다.
+2. **View→Kernel 질의를 추가하지 않는다.** View에 필요한 정보는 ChangeSet/Tick 이벤트에 실어 단방향 푸시로 해결한다.
+3. **Unity 전용 개념**(Addressables 키, GameObject 경로 등)을 WorldSpec·Component·Template·View Contract DTO에 넣지 않는다. Asset은 논리 ID + Profile로만 참조한다.
+
+위 3건은 View/Kernel 경계를 건드리는 PR의 리뷰 체크 항목이다. 가정이 깨지는 경우(DTO 변환이 프레임 예산을 침범)에도 가드레일을 폐기하지 않고 DTO 풀링·차분 축소로 대응한다 — 계약 형태가 병목이 될 규모(활성 1,000 Entity)가 아니다.
+
 ## 9.2 Unity 2D View 구조
 
 ```text
@@ -778,3 +787,4 @@ WorldSpec 로드 → grid2d 월드 생성 → spawn_entity/move_entity Command
 | D-10 | 네트워크는 앱 셸 전담, StoryAdapter는 순수 변환 Plugin | Plugin 권한 모델 준수 |
 | D-11 | Harness는 LLM 없는 결정적 실행기 | 디버깅 가능성, 비용, Trace 단순화 |
 | D-12 | WorldState 단일 스레드 소유 + 마샬링 | 결정론과 락 복잡도 회피 |
+| D-13 | View 엔진은 Unity 단일. 엔진 독립성은 §9.1 가드레일 3건(직렬화 가능 DTO, 단방향 푸시, Unity 개념의 계약 유입 금지)으로 보존. 제2 엔진(Unreal 등)은 재평가 트리거 발생 시 커널 프로세스 분리(B-1)로 추가 | 엔진전략 비교보고 v1.0 §8 채택. 성능 비용 미미 가정은 Phase 3에서 측정 검증 |
