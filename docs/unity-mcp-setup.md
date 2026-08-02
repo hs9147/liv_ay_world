@@ -71,7 +71,9 @@ openupm add com.ivanmurzak.unity.mcp
 
 설치 후 `Packages/manifest.json`에서 버전을 확인하고 고정한다.
 
-> 이 프로젝트의 `Packages/manifest.json`에 커밋할지는 선택이다. 커밋하면 팀 전체가 같은 구성을 갖지만 MCP가 필요 없는 환경에도 딸려간다. **개인 도구로 쓸 거라면 manifest 변경을 커밋하지 않는 편을 권한다** (`git checkout -- Packages/manifest.json`).
+> **이 저장소의 결정 (2026-08-02)**: `Packages/manifest.json`에 `com.ivanmurzak.unity.mcp: 0.86.3`으로 **버전을 고정해 커밋**한다. 반면 플러그인이 자동 설치하는 NuGet 의존성(`Assets/Plugins/NuGet/`, 18MB — Roslyn 포함)은 **gitignore 대상**이다. manifest의 고정 버전으로 재설치하면 동일하게 복원되므로 저장소에 담을 이유가 없다.
+>
+> 즉 **새로 클론한 뒤 Unity로 프로젝트를 열면 NuGet DLL이 자동 복원된다.** 복원 전에는 컴파일 오류가 날 수 있으니 Package Manager가 설치를 마칠 때까지 기다린다.
 
 대안: 릴리스 페이지의 `.unitypackage`를 내려받아 임포트하거나, CLI를 쓴다.
 
@@ -107,6 +109,8 @@ Unity Editor에서 **Window ▸ AI Game Developer**.
 **클라우드 중계를 쓰지 않는 이유.** Unity 플러그인과 Claude Code가 각각 `ai-game.dev`로 아웃바운드 연결하고 서비스가 둘을 중계하는 구조로 보인다. MCP Tool이 읽고 쓰는 대상(씬 구성, 스크립트 소스, Console 로그)이 제3자 서버를 경유한다는 뜻이다. 게다가 **저장소 자체 문서(wiki Configuration, docs/mcp-server.md)는 로컬 3종만 기술하며 이 모드를 설명하지 않는다** — 데이터 취급 범위를 문서로 확인할 수 없다. 우리 용도는 parity 로그 회수·컴파일 오류 회수·Play 확인이라 전부 로컬에서 끝나므로 중계가 주는 이득도 없다.
 
 > **프로젝트 ID를 커밋하지 않는다.** 같은 ID가 클라우드 URL에도 그대로 쓰이므로, 로컬 설정만 쓰더라도 ID가 노출되면 `ai-game.dev` 측 엔드포인트가 함께 드러난다. 문서·커밋 메시지·PR 본문 어디에도 넣지 않는다. 노출되었다면 재페어링해 새 ID를 발급받는다.
+>
+> 플러그인은 이 설정을 `Packages/.mcp.json`에 쓴다. 해당 파일은 **gitignore 대상**이다 — 클론한 쪽에서는 각자 자기 ID로 다시 생성된다.
 
 **나머지 확인 사항**
 
