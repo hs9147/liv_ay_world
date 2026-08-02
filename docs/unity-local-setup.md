@@ -101,6 +101,18 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect
 
 결과는 성능가이드라인 §8 개정 이력에 기록한다 — 이것이 **D-13의 "성능 저하 미미" 가정에 대한 최종 검증**이다.
 
+## 4.1 성능 baseline 기록 (회귀 판정 활성화)
+
+CI의 회귀 판정(+20% 경고 / +50% 실패)은 `bench/baseline.json`이 있어야 동작한다. 개발 컨테이너는 부하 편차가 커서(K-1 ±40%) baseline으로 쓸 수 없으므로 **이 Mac에서 한 번 기록해 커밋한다.**
+
+```bash
+# 다른 무거운 작업이 없는 상태에서
+dotnet run --project src/LivAy.World.View.Headless -c Release -- bench --save-baseline
+git add bench/baseline.json && git commit -m "chore: 성능 baseline 기록 (macOS)"
+```
+
+이후 `bench`는 이 값과 대조한다. 기능 추가로 비용이 정당하게 늘었다면 PR에서 사유와 함께 baseline을 갱신한다 — 침묵 회귀 금지 (성능가이드라인 §2.2).
+
 ## 5. 코드 수정 흐름
 
 - **커널 수정** → 컨테이너에서 작업 → `./unity/sync-kernel-dll.sh` → Unity가 자동 재임포트

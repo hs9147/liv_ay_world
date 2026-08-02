@@ -749,11 +749,16 @@ public static class Program
     private sealed class FakeView : LivAy.World.Kernel.View.IViewProjection
     {
         public LivAy.World.Kernel.View.WorldViewSnapshot? Loaded;
+        public int LoadCount;
         public List<(long Tick, int EventCount)> Ticks = new();
         public List<LivAy.World.Kernel.View.ChangeSetViewDto> ChangeSets = new();
         public List<int> Modes = new();
 
-        public void OnWorldLoaded(LivAy.World.Kernel.View.WorldViewSnapshot snapshot) => Loaded = snapshot;
+        public void OnWorldLoaded(LivAy.World.Kernel.View.WorldViewSnapshot snapshot)
+        {
+            Loaded = snapshot;
+            LoadCount++;
+        }
         public void OnTickAdvanced(long tick, IReadOnlyList<LivAy.World.Kernel.View.WorldEventDto> events)
             => Ticks.Add((tick, events.Count));
         public void OnChangeSetApplied(LivAy.World.Kernel.View.ChangeSetViewDto changeSet)
@@ -799,7 +804,7 @@ public static class Program
         Eq(1, view.ChangeSets.Count, "changeset pushed once");
         Eq(1, view.ChangeSets[0].Created.Length, "one created entity");
         Eq(5, view.ChangeSets[0].Created[0].X, "created entity position");
-        True(view.Loaded == view.Loaded, "no full reload on commit");
+        Eq(1, view.LoadCount, "commit은 차분만 — 전체 리로드 없음");
 
         host.EnterPlayMode();
         True(view.Modes.SequenceEqual(new[] { 0, 1, 0 }), "play mode pushed");

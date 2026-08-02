@@ -10,7 +10,7 @@ public static class Program
             return args.Length == 0 ? Usage() : args[0] switch
             {
                 "verify-slice" => VerifySlice.Run(),
-                "bench" => Bench.Run(),
+                "bench" => RunBench(args),
                 "run" => RunWorld(args),
                 "agent" => RunAgent(args),
                 "parity" => RunParity(args),
@@ -66,6 +66,15 @@ public static class Program
         return Agent.AgentRunner.Run(world, task, llm, schemas, trace);
     }
 
+    private static int RunBench(string[] args)
+    {
+        bool save = Array.IndexOf(args, "--save-baseline") >= 0;
+        string path = Path.Combine(FindRepoRoot(), "bench/baseline.json");
+        for (int i = 1; i < args.Length - 1; i++)
+            if (args[i] == "--baseline") path = args[i + 1];
+        return Bench.Run(save, path);
+    }
+
     private static int RunParity(string[] args)
     {
         string file = Path.Combine(FindRepoRoot(),
@@ -105,7 +114,8 @@ public static class Program
     {
         Console.WriteLine("livay-world-cli <command>");
         Console.WriteLine("  verify-slice                       수직 슬라이스 검증 (설계서 §14)");
-        Console.WriteLine("  bench                              성능 게이트 (성능가이드라인 §2)");
+        Console.WriteLine("  bench [--save-baseline] [--baseline <path>]");
+        Console.WriteLine("                                     성능 게이트 + 회귀 판정 (§2)");
         Console.WriteLine("  run --world <spec.json> [--ticks N]  WorldSpec 실행");
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");
         Console.WriteLine("        [--trace out.jsonl]          WorldTask 실행 (Phase 2 CI)");

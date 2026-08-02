@@ -19,9 +19,16 @@ public static class Bench
     private const double BudgetTxCommitMs = 500.0;// K-4
     private const double BudgetHashMs = 10.0;     // K-8
 
-    public static int Run()
+    /// <summary>회귀 판정 임계 (성능가이드라인 §2.2).</summary>
+    private const double WarnRatio = 1.20;
+    private const double FailRatio = 1.50;
+
+    private static readonly List<(string Id, double Ms, double Budget)> Results = new();
+
+    public static int Run(bool saveBaseline = false, string? baselinePath = null)
     {
         bool pass = true;
+        Results.Clear();
 
         // ── K-1: Tick 시뮬레이션 (활성 1,000 entity, 512×512, 전원 이동) ──
         {
@@ -113,8 +120,86 @@ public static class Bench
             pass &= Report("K-8 stateHash(10k)", ms, BudgetHashMs);
         }
 
-        Console.WriteLine(pass ? "bench: PASS" : "bench: FAIL (budget exceeded)");
+        if (!pass)
+        {
+            Console.WriteLine("bench: FAIL (budget exceeded)");
+            return 1;
+        }
+
+        if (saveBaseline)
+        {
+            SaveBaseline(baselinePath!);
+            Console.WriteLine($"bench: baseline 기록 → {baselinePath}");
+            return 0;
+        }
+
+        pass = CompareBaseline(baselinePath!);
+        Console.WriteLine(pass ? "bench: PASS" : "bench: FAIL (회귀)");
         return pass ? 0 : 1;
+    }
+
+    // ── baseline (성능가이드라인 §2.2) ──
+
+    private static void SaveBaseline(string path)
+    {
+        var entries = new System.Text.Json.Nodes.JsonObject();
+        foreach (var r in Results)
+            entries[r.Id] = System.Math.Round(r.Ms, 4);
+
+        var doc = new System.Text.Json.Nodes.JsonObject
+        {
+            ["description"] = "성능 baseline. 회귀 판정 기준값 (성능가이드라인 §2.2). " +
+                "갱신은 PR에서 사유와 함께 — 침묵 회귀 금지.",
+            ["recordedOn"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            ["machine"] = $"{Environment.OSVersion.Platform} / {Environment.ProcessorCount} cores",
+            ["warnRatio"] = WarnRatio,
+            ["failRatio"] = FailRatio,
+            ["entries"] = entries,
+        };
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, doc.ToJsonString(
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    /// <summary>
+    /// baseline이 없으면 검사를 건너뛴다(최초 실행). 있으면 +20% 경고 / +50% 실패.
+    /// baseline보다 빨라진 것은 보고만 하고 통과시킨다.
+    /// </summary>
+    private static bool CompareBaseline(string path)
+    {
+        if (!File.Exists(path))
+        {
+            Console.WriteLine($"  (baseline 없음 — 절대 예산만 검사. 기록: bench --save-baseline)");
+            return true;
+        }
+
+        var doc = (System.Text.Json.Nodes.JsonObject)
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var entries = (System.Text.Json.Nodes.JsonObject)doc["entries"]!;
+        Console.WriteLine($"  baseline: {(string)doc["recordedOn"]!} / {(string)doc["machine"]!}");
+
+        bool pass = true;
+        foreach (var r in Results)
+        {
+            if (entries[r.Id] is not System.Text.Json.Nodes.JsonNode node)
+            {
+                Console.WriteLine($"  {r.Id,-24} baseline 없음 (신규 항목)");
+                continue;
+            }
+            double baseMs = (double)node!;
+            double ratio = baseMs > 0 ? r.Ms / baseMs : 1.0;
+            string verdict =
+                ratio >= FailRatio ? "REGRESSION" :
+                ratio >= WarnRatio ? "warn" :
+                "ok";
+            if (ratio >= FailRatio)
+                pass = false;
+            if (verdict != "ok")
+                Console.WriteLine($"  {r.Id,-24} {r.Ms,8:F3} ms vs base {baseMs,8:F3} ms " +
+                    $"({(ratio - 1) * 100:+0.0;-0.0}%)  {verdict}");
+        }
+        return pass;
     }
 
     private static KernelRuntime CreateWorld(int width, int height, int entityCount, bool withTargets)
@@ -198,6 +283,7 @@ public static class Bench
     private static bool Report(string name, double actualMs, double budgetMs)
     {
         bool ok = actualMs <= budgetMs;
+        Results.Add((name.Split(' ')[0], actualMs, budgetMs));   // "K-1 tick(...)" → "K-1"
         Console.WriteLine($"  {name,-24} {actualMs,8:F3} ms  (budget {budgetMs} ms)  {(ok ? "OK" : "OVER")}");
         return ok;
     }
