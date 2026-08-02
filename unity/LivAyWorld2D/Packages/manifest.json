@@ -5,6 +5,19 @@
     "com.unity.ugui": "2.0.0",
     "com.unity.modules.imgui": "1.0.0",
     "com.unity.modules.jsonserialize": "1.0.0",
-    "com.unity.modules.uielements": "1.0.0"
-  }
+    "com.unity.modules.uielements": "1.0.0",
+    "com.ivanmurzak.unity.mcp": "0.86.3"
+  },
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.ivanmurzak.unity.mcp",
+        "extensions.unity.playerprefsex",
+        "com.ivanmurzak",
+        "extensions.unity"
+      ]
+    }
+  ]
 }
