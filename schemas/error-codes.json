@@ -210,6 +210,34 @@
       "replannable": false,
       "implemented": true,
       "description": "IWorldPlugin 구현에 기본 생성자 없음"
+    },
+    {
+      "code": "NAV_ISOLATED_AREA",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "주 구역에서 도달 불가한 영역 — Validator 경고 (Commit 비차단)"
+    },
+    {
+      "code": "NAV_ENTITY_UNREACHABLE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "엔티티가 주 구역과 분리됨 — Validator 경고"
+    },
+    {
+      "code": "NAV_ENTITY_TRAPPED",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "통과 불가 셀 위 엔티티라 이동 불가 — Validator 경고"
+    },
+    {
+      "code": "RUNTIME_ENTITY_BUDGET",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "활성 Entity가 성능 목표를 초과 — Validator 경고 (기획서 §11)"
     }
   ]
 }

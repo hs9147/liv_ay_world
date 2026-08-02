@@ -359,7 +359,8 @@ namespace LivAy.World.Kernel.Services
             var tx = _commands.Resolve(txId);
             if (tx == null)
                 return (null, ErrorCodes.TxNotFound);
-            return (_host.Validation.Run(tx.Staging.World, ValidationScope.World), null);
+            return (_host.Validation.Run(tx.Staging.World,
+                ValidationScope.World, ValidationScope.Navigation), null);
         }
     }
 }

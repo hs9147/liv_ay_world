@@ -184,7 +184,8 @@ namespace LivAy.World.Kernel.Transactions
                 return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxNotFound };
 
             // 1) Commit 전 최종 Validation (error 있으면 거절 — Tx는 유지, Harness가 rollback/replan 결정)
-            var report = tx.Staging.Validation.Run(tx.Staging.World, ValidationScope.World);
+            var report = tx.Staging.Validation.Run(tx.Staging.World,
+                ValidationScope.World, ValidationScope.Navigation);
             if (!report.Passed)
                 return new CommitResult
                 {

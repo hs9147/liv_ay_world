@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Domain.Components;
@@ -50,12 +51,21 @@ namespace LivAy.World.Kernel.Validation
 
         public void Register(IValidator validator) => _validators.Add(validator);
 
-        public ValidationReport Run(WorldState world, ValidationScope? only = null)
+        public IReadOnlyList<IValidator> Validators => _validators;
+
+        /// <summary>
+        /// scopes를 비우면 전체를 돌린다. 실행 순서는 등록 순서로 고정한다 —
+        /// Issue 목록 순서가 결과 비교에 쓰이므로 흔들리면 안 된다.
+        /// </summary>
+        public ValidationReport Run(WorldState world, params ValidationScope[] scopes)
         {
             var report = new ValidationReport();
             for (int i = 0; i < _validators.Count; i++)
-                if (only == null || _validators[i].Scope == only)
-                    _validators[i].Run(world, report);
+            {
+                if (scopes.Length > 0 && Array.IndexOf(scopes, _validators[i].Scope) < 0)
+                    continue;
+                _validators[i].Run(world, report);
+            }
             LastReport = report;
             return report;
         }

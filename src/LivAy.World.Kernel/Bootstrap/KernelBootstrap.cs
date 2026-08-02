@@ -71,6 +71,8 @@ namespace LivAy.World.Kernel.Bootstrap
             simulator.AddSystem(new MovementSystem());
             var validation = new Validation.ValidationService();
             validation.Register(new Validation.WorldValidator());
+            validation.Register(new Validation.NavigationValidator());
+            validation.Register(new Validation.RuntimeValidator());
             return new KernelRuntime(world, events, registry, bus, simulator,
                 validation, new Plugins.PluginManager());
         }

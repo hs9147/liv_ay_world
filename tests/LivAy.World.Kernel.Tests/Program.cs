@@ -44,6 +44,8 @@ public static class Program
         ("Save: Command Log 불변성 — 사후 변형 차단", CommandLogImmutability),
         ("Save: 디스크 왕복 Replay 일치", SaveReplayRoundtrip),
         ("Save: 변조 감지 — 첫 발산 Tick 보고", SaveReplayTamperDetection),
+        ("Validator: Navigation — 고립 구역·도달 불가 엔티티", NavigationValidatorChecks),
+        ("Validator: scope 선택·Commit 게이트 비차단", ValidationScopes),
     };
 
     public static int Main()
@@ -1172,6 +1174,80 @@ public static class Program
             True(report.SuspectCommands.Count > 0, "발산 구간 Command 보고");
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    // ── Navigation / Runtime Validator (기획서 §6.8) ──
+
+    private static void NavigationValidatorChecks()
+    {
+        // 12×12 월드를 세로벽으로 완전히 갈라 두 구역을 만든다 (왼쪽 5칸 폭, 오른쪽 6칸 폭)
+        var rt = LivAy.World.Kernel.Bootstrap.KernelBootstrap.Create(
+            new WorldMeta { WorldId = "nav", Seed = 1 });
+        var region = new LivAy.World.Kernel.WorldModel.Region("main", 12, 12);
+        for (int y = 0; y < 12; y++)
+            region.SetBlocked(new GridPos(5, y), true);
+        rt.World.Regions.Add("main", region);
+
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-nav");
+        var big = rt.Bus.Execute(SpawnAt(scope, "n1", 8, 6), scope).CreatedEntities[0];   // 주 구역(오른쪽)
+        var small = rt.Bus.Execute(SpawnAt(scope, "n2", 1, 6), scope).CreatedEntities[0]; // 고립(왼쪽)
+
+        var report = rt.Validation.Run(rt.World,
+            LivAy.World.Kernel.Validation.ValidationScope.Navigation);
+
+        True(report.Passed, "Navigation 문제는 Warning이므로 Commit을 막지 않는다");
+
+        var isolated = report.Issues.FindAll(i =>
+            i.Code == LivAy.World.Kernel.Validation.NavigationValidator.IsolatedRegionCode);
+        Eq(1, isolated.Count, "고립 구역 1건 보고");
+        True(isolated[0].Message.Contains("60칸"), $"고립 구역 크기: {isolated[0].Message}");
+
+        var unreachable = report.Issues.FindAll(i =>
+            i.Code == LivAy.World.Kernel.Validation.NavigationValidator.UnreachableEntityCode);
+        Eq(1, unreachable.Count, "도달 불가 엔티티 1건");
+        Eq(small, unreachable[0].Entity, "작은 구역의 엔티티가 보고된다");
+        True(!report.Issues.Exists(i => i.Entity == big), "주 구역 엔티티는 보고되지 않는다");
+
+        // 벽을 하나 열면 두 구역이 이어져 경고가 사라진다
+        region.SetBlocked(new GridPos(5, 6), false);
+        var after = rt.Validation.Run(rt.World,
+            LivAy.World.Kernel.Validation.ValidationScope.Navigation);
+        Eq(0, after.Issues.Count, "연결 후 경고 없음");
+
+        // 차단 셀 위 엔티티는 갇힘으로 보고 (검증 우회 주입)
+        rt.World.Components.Store<GridPosition>().Get(big).Value = new GridPos(5, 0);
+        var trapped = rt.Validation.Run(rt.World,
+            LivAy.World.Kernel.Validation.ValidationScope.Navigation);
+        True(trapped.Issues.Exists(i =>
+            i.Code == LivAy.World.Kernel.Validation.NavigationValidator.TrappedEntityCode),
+            "차단 셀 위 엔티티 보고");
+    }
+
+    private static void ValidationScopes()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-scope");
+        rt.Bus.Execute(SpawnAt(scope, "s1", 2, 2), scope);
+
+        // scope를 지정하면 해당 Validator만 돈다
+        var navOnly = rt.Validation.Run(rt.World,
+            LivAy.World.Kernel.Validation.ValidationScope.Navigation);
+        True(!navOnly.Issues.Exists(i => i.ValidatorId == "world.grid_refs"),
+            "Navigation scope에 World Validator가 섞이지 않는다");
+
+        // 인자를 비우면 전체를 돈다
+        Eq(3, rt.Validation.Validators.Count, "Core Validator 3종 등록");
+        var all = rt.Validation.Run(rt.World);
+        True(all.Passed, "정상 월드는 통과");
+
+        // Runtime Validator는 활성 Entity 목표 초과를 경고한다 (Error 아님)
+        var small = new LivAy.World.Kernel.Validation.ValidationService();
+        small.Register(new LivAy.World.Kernel.Validation.RuntimeValidator(activeWarnThreshold: 0));
+        var budget = small.Run(rt.World);
+        True(budget.Passed, "예산 초과는 Warning — Commit을 막지 않는다");
+        True(budget.Issues.Exists(i =>
+            i.Code == LivAy.World.Kernel.Validation.RuntimeValidator.EntityBudgetCode),
+            "예산 경고 보고");
     }
 
     private static int CountBlocked(byte[] collision)
