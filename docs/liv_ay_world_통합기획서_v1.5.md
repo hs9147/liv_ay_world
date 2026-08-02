@@ -643,6 +643,8 @@ Tilemap, Sprite View, 입력, Camera, Debug Inspector, 2D Asset Profile.
 
 완료 조건: Headless와 Unity 2D의 State Hash 일치. 동일 Command Log 재생 가능. Edit/Play 모드 UI.
 
+> **진행 상황 (2026-08-02)**: State Hash 일치 **실증** (`parity`, final `9edfcfab0ea460c8`). Edit/Play 모드 UI 동작 확인. 남은 것: V-1~V-5 성능 프로파일링, 2D Asset Profile(현재는 절차적 스프라이트).
+
 ## Phase 4: Story Engine 통합 + 제품화 — 약 6주
 
 Story Adapter Plugin, NarrativeState, backend 연동, Movement/Interaction Plugin, Creator Inspector, 성능 최적화.
@@ -684,17 +686,19 @@ Story Adapter Plugin, NarrativeState, backend 연동, Movement/Interaction Plugi
 
 # 17. 성공 기준
 
-MVP는 다음을 만족하면 성공으로 본다.
+MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 수단을 함께 기록한다.
 
-1. 동일 WorldSpec과 Seed가 Headless와 Unity 2D에서 동일한 State Hash를 생성한다.
-2. AI가 Query와 Command만으로 테스트 월드를 수정할 수 있다.
-3. 잘못된 변경은 Validator가 차단하고 Transaction Rollback이 가능하다.
-4. Story Manager를 backend 수정 없이 Story Adapter로 연결할 수 있다.
-5. Movement/Interaction Plugin을 Kernel 재컴파일 없이 설치·제거할 수 있다.
-6. Command Log를 재생해 버그를 재현할 수 있다.
-7. 500개 이상의 활성 Entity를 목표 Tick에서 처리할 수 있다.
-8. World Agent가 Kernel 직접 참조 없이 MCP Tool만으로 요청 해석부터 Commit/Rollback까지 수행한다.
-9. WorldTask ID, Agent Session, MCP Tool Call, World Command가 하나의 Trace로 연결된다.
+| # | 기준 | 상태 | 검증 수단 |
+|---|---|---|---|
+| 1 | 동일 WorldSpec·Seed가 Headless와 Unity 2D에서 동일한 State Hash를 생성 | **실증 (2026-08-02)** | `parity` 시나리오 — 양쪽 final hash `9edfcfab0ea460c8` 일치 |
+| 2 | AI가 Query와 Command만으로 테스트 월드를 수정 | 실증 (Mock LLM) | `agent` CLI, Agent 테스트 4종 |
+| 3 | 잘못된 변경은 Validator가 차단하고 Transaction Rollback 가능 | 실증 | TX 테스트 5종 (Validation 실패 시 Commit 거절) |
+| 4 | Story Manager를 backend 수정 없이 Story Adapter로 연결 | 미착수 | Phase 4 — backend 합의 대기 |
+| 5 | Movement/Interaction Plugin을 Kernel 재컴파일 없이 설치·제거 | 미착수 | Plugin SDK 구현 필요 |
+| 6 | Command Log를 재생해 버그를 재현 | 실증 (Headless) | `verify-slice` — 직렬화 로그 Replay 해시 일치 |
+| 7 | 500개 이상의 활성 Entity를 목표 Tick에서 처리 | 실증 (Headless 1,000) | 벤치 K-1 (Unity 측 V-4 측정은 미완) |
+| 8 | World Agent가 Kernel 직접 참조 없이 MCP Tool만으로 수행 | 실증 | Agent Harness — Tool 14개 경유 |
+| 9 | WorldTask ID·Agent Session·MCP Tool Call·World Command가 하나의 Trace로 연결 | 실증 | `--trace` 출력 (task.transition / llm.call / tool.call / tx.commit) |
 
 ---
 
