@@ -16,82 +16,91 @@
 | | Unity MCP (이 문서) | liv_ay_world MCP Adapter |
 |---|---|---|
 | 목적 | AI가 **Unity Editor**를 조작 (씬·에셋·스크립트·플레이 모드) | AI Agent가 **World State**를 조작 (설계서 §7.2) |
-| Tool | 47개 내외 (에디터 조작) | 14개 (world.spawn, transaction.commit 등) |
+| Tool | 수십 개 (에디터 조작) | 14개 (world.spawn, transaction.commit 등) |
 | 소유 | 서드파티 또는 Unity | 본 저장소 |
 
-이름만 같고 계층이 다르다. 둘 다 설치해도 충돌하지 않는다.
+이름만 같고 계층이 다르다. 둘의 경계는 §5에서 원칙으로 못박는다.
 
 ---
 
 ## 1. 선택지 비교
 
-| | **A. Unity 공식** (`com.unity.ai.assistant`) | **B. CoplayDev/unity-mcp** |
-|---|---|---|
-| Unity 요구 | Unity 6 (6000.0)+ → **6000.3.20f1 충족** | 2021.3 LTS ~ 6.x |
-| 외부 의존성 | 없음 (relay 바이너리 자동 설치) | **Python 3.10+ / uv 필요** |
-| 연결 승인 | Project Settings에서 클라이언트별 **명시 승인** | 자동 구성 |
-| Tool 수 | 에디터 기본 조작 | 47개 (더 넓음) |
-| 유지보수 | Unity 1st-party | 서드파티 (v10.0.0, 2026-06-30) |
+| | **IvanMurzak**<br>Unity-MCP | **CoplayDev**<br>unity-mcp | **Unity 공식**<br>`com.unity.ai.assistant` |
+|---|---|---|---|
+| 서버 구현 | **C#/.NET** (플랫폼별 바이너리) | Python | relay 바이너리 (외부 프로세스) |
+| 외부 툴체인 | 없음 (CLI 설치에만 Node — OpenUPM으로 우회 가능) | **Python 3.10+ / uv** | 없음 |
+| 전송 | stdio / streamableHttp | 에디터 내부 HTTP | stdio |
+| Tool 수 | 70+ | 86 | 19 |
+| 최신 버전 | **0.86.3 (2026-07-28)** | v10.0.0 (2026-06-30) | Unity 릴리스 주기 |
+| 릴리스 빈도 | 주 단위 | 월 단위 | — |
+| 라이선스 | Apache 2.0 | MIT | Unity |
+| 연결 승인 게이트 | auth mode `none`/`oauth`/`token` | 없음 | **있음** (Pending Connections) |
+| 런타임(빌드된 게임) | 가능 | 불가 | 불가 |
+| 커스텀 Tool | `[AiToolType]`/`[AiTool]` | 불가 | 불가 |
 
-**권장: A (Unity 공식).** 6.3을 쓰고 있어 지원 범위 안이고, Python 툴체인을 추가로 얹지 않아도 되며, 연결 승인 단계가 있어 에디터를 무단 조작당할 위험이 낮다. Tool이 부족하다고 느껴지면 그때 B를 병행한다.
+> **Tool 수치는 비교 가능한 숫자가 아니다.** 셋 다 각자 다른 기준으로 센 값(벤더 자체 집계 포함)이므로 "대략의 폭"으로만 읽는다.
+
+**권장: IvanMurzak/Unity-MCP.**
+
+판단 근거는 두 가지다.
+
+1. **relay 좀비 문제와 Python 의존성을 동시에 피한다.** Unity 공식은 relay 바이너리가 에디터 종료 후에도 살아남아 `Library/` 하위 파일에 락을 거는 사례가 보고된다 — 우리는 `sync-kernel-dll.sh` → 재임포트를 반복하므로 이 마찰이 잦다. CoplayDev는 에디터 내부 HTTP 서버라 이 문제가 없지만 대신 Python 툴체인을 얹어야 한다. IvanMurzak은 서버가 C#/.NET 바이너리라 양쪽 비용을 모두 내지 않는다.
+2. **유지보수가 가장 활발하다.** 0.85.0 → 0.86.3이 9일이다.
+
+**남는 리스크는 두 가지이고, 없앨 수 없다.** ① 1.0 이전 버전대 — 태그 고정으로 완화한다(§2.1). ② 사실상 단일 메인테이너 — 프로젝트가 멈추면 §3의 대안으로 이동해야 한다. 어느 쪽도 빌드 파이프라인에 영향을 주지 않는 로컬 편의 도구이므로 감수 가능한 수준으로 본다.
+
+**연결 승인 게이트를 중요하게 본다면 Unity 공식(§3.1)이 답이다.** 어떤 클라이언트가 에디터를 조작할 수 있는지 사용자가 명시적으로 통제하는 구현은 셋 중 공식뿐이다. 그 경우 위 relay 락 문제를 감수한다.
 
 ---
 
-## 2. A안 — Unity 공식 MCP 설치
+## 2. IvanMurzak/Unity-MCP 설치
 
-### 2.1 패키지 설치
+### 2.1 사전 확인
 
-Unity Editor에서 **Window → Package Manager → Unity Registry** → `AI Assistant` (`com.unity.ai.assistant`) 설치.
+- **프로젝트 경로 전체에 공백이 없어야 한다.** 저장소 이름(`liv_ay_world/unity/LivAyWorld2D`)에는 없지만, 클론 위치 상위 경로(`~/Documents/My Projects/...` 같은)에 공백이 있으면 서버가 뜨지 않는다.
+- 버전은 **태그로 고정**한다. 주 단위로 릴리스되므로 `main`을 따라가면 에디터를 열 때마다 도구 목록이 바뀐다.
 
-> 이 프로젝트(`unity/LivAyWorld2D`)에 넣을지, 별도 프로젝트에만 넣을지는 선택이다. 우리 저장소의 `Packages/manifest.json`에 추가하면 팀 전체가 같은 구성을 갖게 되지만, MCP가 필요 없는 CI 환경에도 딸려간다. **개인 도구로 쓸 거라면 manifest에 커밋하지 않는 편을 권한다.**
+### 2.2 패키지 설치
 
-### 2.2 브리지 확인
-
-**Edit → Project Settings → AI → Unity MCP Server**
-
-- **Unity Bridge**가 **Running**(초록)인지 확인. 에디터 로드 시 자동 시작된다.
-- 포트 기본값은 **8080**. 다른 서비스와 충돌하면 여기서 8090 등으로 변경한다.
-
-relay 바이너리는 에디터가 처음 뜰 때 `~/.unity/relay/`에 자동 설치된다.
-
-### 2.3 Claude Code 연결
-
-에디터에서 자동 구성을 제공하지만, 수동으로 붙이려면 relay 바이너리를 stdio MCP 서버로 등록한다. **macOS Apple Silicon 경로**:
-
-```
-~/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64
-```
-
-JSON 설정 형식 (Unity 문서에 제시된 형태):
-
-```json
-{
-  "mcpServers": {
-    "unity-mcp": {
-      "command": "~/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64",
-      "args": ["--mcp"]
-    }
-  }
-}
-```
-
-Claude Code CLI로 등록한다면 (위 설정과 동등한 형태):
+OpenUPM 경로를 권장한다 (Node 불필요):
 
 ```bash
-claude mcp add unity --scope user -- \
-  ~/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64 --mcp
+cd unity/LivAyWorld2D
+openupm add com.ivanmurzak.unity.mcp
 ```
 
-- `--mcp` 플래그는 **필수**다. relay에는 다른 동작 모드가 있고, 이 플래그가 MCP 서버 모드를 지정한다.
-- Intel Mac이라면 `relay_mac_x64.app/Contents/MacOS/relay_mac_x64`.
+설치 후 `Packages/manifest.json`에서 버전을 확인하고 고정한다.
 
-### 2.4 연결 승인
+> 이 프로젝트의 `Packages/manifest.json`에 커밋할지는 선택이다. 커밋하면 팀 전체가 같은 구성을 갖지만 MCP가 필요 없는 환경에도 딸려간다. **개인 도구로 쓸 거라면 manifest 변경을 커밋하지 않는 편을 권한다** (`git checkout -- Packages/manifest.json`).
 
-Claude Code가 처음 붙으면 Unity가 자동으로 허용하지 않는다.
+대안: 릴리스 페이지의 `.unitypackage`를 내려받아 임포트하거나, CLI를 쓴다.
 
-**Edit → Project Settings → AI → Unity MCP Server → Pending Connections**에서 클라이언트 정보를 확인하고 **Allow**를 누른다. (거부하려면 Revoke Access.)
+```bash
+npm install -g unity-mcp-cli
+unity-mcp-cli install-plugin ./unity/LivAyWorld2D
+```
 
-이 승인 단계가 있는 것이 공식 구현을 권하는 이유 중 하나다 — 어떤 클라이언트가 에디터를 조작할 수 있는지 사용자가 통제한다.
+### 2.3 서버 확인
+
+Unity Editor에서 **Window ▸ AI Game Developer**.
+
+이 창에서 서버 상태와 클라이언트 연결용 원본 JSON을 보여준다. 서버 바이너리는 프로젝트의 `Library/mcp-server/<플랫폼>/` 아래에 생성된다 — macOS Apple Silicon은 `osx-arm64`다.
+
+> `Library/`는 Unity가 재생성하는 캐시 디렉터리이자 gitignore 대상이다. **Library를 지우면 서버 바이너리도 사라지므로 재설정이 필요하다.** 경로를 손으로 적기 전에 위 창이 표시하는 실제 경로를 그대로 복사하는 것이 안전하다.
+
+### 2.4 Claude Code 연결
+
+**Window ▸ AI Game Developer** 창의 JSON을 그대로 쓰거나, CLI로 등록한다:
+
+```bash
+claude mcp add ai-game-developer --scope user -- \
+  <unityProjectPath>/Library/mcp-server/osx-arm64/gamedev-mcp-server \
+  port=8080 client-transport=stdio
+```
+
+- `<unityProjectPath>`는 `unity/LivAyWorld2D`의 **절대 경로**다.
+- `port`는 에디터 측 설정과 일치해야 한다. 다른 서비스와 충돌하면 양쪽을 함께 바꾼다.
+- 인증은 **`none`(로컬)으로 둔다.** `ai-game.dev` OAuth 로그인은 클라우드 기능용이며 로컬 사용에 필요 없다 — 자격증명은 `~/.ai-game-dev/credentials.json`에 저장된다.
 
 ### 2.5 동작 확인
 
@@ -105,23 +114,44 @@ Unity에서 현재 열린 씬 이름과 루트 GameObject 목록을 알려줘
 
 ---
 
-## 3. B안 — CoplayDev/unity-mcp (대안)
+## 3. 대안
 
-Tool이 더 필요하거나 공식 구현이 맞지 않을 때.
+### 3.1 Unity 공식 (`com.unity.ai.assistant`)
+
+연결 승인 게이트가 필요할 때. Unity 6(6000.0)+ 요구이므로 6000.3.20f1은 지원 범위 안이다.
+
+1. **Window → Package Manager → Unity Registry** → `AI Assistant` 설치
+2. **Edit → Project Settings → AI → Unity MCP Server** — Unity Bridge가 **Running**(초록)인지, 포트(기본 8080)가 충돌하지 않는지 확인
+3. relay 바이너리는 첫 실행 시 `~/.unity/relay/`에 자동 설치된다. 수동 등록:
+
+```bash
+claude mcp add unity --scope user -- \
+  ~/.unity/relay/relay_mac_arm64.app/Contents/MacOS/relay_mac_arm64 --mcp
+```
+
+`--mcp` 플래그는 **필수**다(relay에 다른 동작 모드가 있다). Intel Mac이면 `relay_mac_x64`.
+
+4. **Project Settings → AI → Unity MCP Server → Pending Connections**에서 클라이언트를 확인하고 **Allow**. 거부는 Revoke Access.
+
+**주의**: 에디터를 닫은 뒤 relay 프로세스가 남아 `Library/`에 락을 거는 사례가 있다. 프로젝트가 열리지 않으면 `pkill -f relay_mac_arm64`로 확인한다.
+
+### 3.2 CoplayDev/unity-mcp
+
+Tool 폭이 가장 넓고 Roslyn 기반 스크립트 검증을 포함한다. Python 툴체인을 이미 쓰고 있다면 비용이 낮다.
+
+```bash
+brew install uv    # Python 3.10+ / uv 필요
+```
+
+Unity Package Manager → Add package from git URL:
 
 ```
-# 1) 사전 준비: Python 3.10+ 와 uv
-brew install uv
-
-# 2) Unity Package Manager → Add package from git URL
 https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.0.0
-#   (또는) openupm add com.coplaydev.unity-mcp
-
-# 3) 클라이언트 자동 구성
-#    Window → MCP for Unity → Configure All Detected Clients
 ```
 
-`#main` 대신 **`#v10.0.0`처럼 태그로 고정**하는 것을 권한다 — main을 따라가면 에디터를 열 때마다 도구가 바뀔 수 있다.
+(또는 `openupm add com.coplaydev.unity-mcp`) → **Window → MCP for Unity → Configure All Detected Clients**
+
+**주의**: CoplayDev issue #557 — Unity 공식 AI Assistant 패키지와 함께 설치하면 DLL 참조가 충돌한다. **§3.1과 병행하지 않는다.**
 
 ---
 
@@ -133,25 +163,38 @@ https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.0.0
 |---|---|---|
 | `docs/unity-local-setup.md` §3의 5개 확인 항목 | 수동 실행·육안 확인 | Claude Code가 Play 진입, Console 로그 확인, 결과 요약 |
 | 컴파일 오류 회신 | 오류 복사 → 세션에 붙여넣기 | 로컬 Claude Code가 Console을 직접 읽음 |
-| parity 대조 | 메뉴 실행 → 해시 복사 | 메뉴 실행·로그 추출 자동화 |
+| parity 대조 (§3.1) | 메뉴 실행 → 해시 복사 | 메뉴 실행·로그 추출 자동화 |
 | V-1~V-5 프로파일링 | 수동 | 부분 자동화 (Profiler 접근 범위에 따라) |
 
 **한계**: 프레임률·GC 같은 성능 지표는 Profiler를 열어 사람이 보는 편이 여전히 정확하다. MCP는 "실행하고 로그 읽기"까지를 자동화한다고 보는 게 현실적이다.
 
 ---
 
-## 5. 주의
+## 5. 원칙과 주의
 
-- **에디터 조작 권한은 강력하다.** 스크립트 편집·에셋 삭제·씬 변경이 가능하므로, 신뢰하는 클라이언트만 승인하고 작업 전 커밋 상태를 깨끗이 유지한다.
-- **CI에는 넣지 않는다.** 우리 `ci.sh`는 Unity 없이 도는 것이 설계 의도다(`tools/unity-compile-check`). MCP는 로컬 개발 편의 도구이지 빌드 파이프라인 구성요소가 아니다.
-- **버전 고정.** Unity 패키지든 서드파티든 `#main`을 따라가지 말고 태그로 고정한다.
+### 5.1 Unity MCP로 World State를 조작하지 않는다 (D-06 / D-13)
+
+IvanMurzak 구현은 `[AiToolType]`/`[AiTool]` 어트리뷰트로 **임의의 C# 메서드를 Tool로 노출**할 수 있고, 빌드된 게임 런타임에서도 동작한다. 우리 Unity View는 `LivAy.World.Kernel.dll`을 임베드하므로 커널 API를 한 줄로 AI에게 열 수 있다 — **기술적으로 가능하지만 하지 않는다.**
+
+- World State에 대한 정당한 AI 쓰기 경로는 **MCP Adapter 14종 하나뿐**이며, `TX_REQUIRED` 게이트가 여기에 걸려 있다 (D-06).
+- View는 **단방향 수신자**다 (D-13, 설계서 §9.1). View 계층에 쓰기 경로가 생기면 Transaction·Validation·StateHash 대조를 모두 우회한다.
+
+즉 Unity MCP의 용도는 **에디터 조작 한정**이다. 커스텀 Tool과 런타임 지원은 이 프로젝트에서 사용하지 않는 기능으로 둔다.
+
+### 5.2 그 밖의 주의
+
+- **에디터 조작 권한은 강력하다.** 스크립트 편집·에셋 삭제·씬 변경이 가능하므로, 작업 전 커밋 상태를 깨끗이 유지한다. 승인 게이트가 없는 구현(§2, §3.2)은 특히 그렇다.
+- **CI에는 넣지 않는다.** `ci.sh`는 Unity 없이 도는 것이 설계 의도다(`tools/unity-compile-check`). MCP는 로컬 개발 편의 도구이지 빌드 파이프라인 구성요소가 아니다.
+- **버전 고정.** 어느 구현이든 `#main`을 따라가지 말고 태그로 고정한다.
+- **두 개를 동시에 설치하지 않는다.** §3.2의 DLL 충돌 외에도 포트·클라이언트 설정이 겹친다.
 
 ---
 
 ## 참고
 
-- [CoplayDev/unity-mcp (GitHub)](https://github.com/CoplayDev/unity-mcp)
+- [IvanMurzak/Unity-MCP (GitHub)](https://github.com/IvanMurzak/Unity-MCP) · [릴리스](https://github.com/IvanMurzak/Unity-MCP/releases)
+- [CoplayDev/unity-mcp (GitHub)](https://github.com/CoplayDev/unity-mcp) · [OpenUPM](https://openupm.com/packages/com.coplaydev.unity-mcp/)
 - [Get started with Unity MCP — Unity Assistant 문서](https://docs.unity3d.com/Packages/com.unity.ai.assistant@2.16/manual/integration/unity-mcp-get-started.html)
 - [AI client integration with Unity (MCP) — Unity Assistant 문서](https://docs.unity3d.com/Packages/com.unity.ai.assistant@2.7/manual/integration/unity-mcp-overview.html)
 - [Unity MCP Server: Connect Claude Code, Cursor, and other AI Agents (Unity Blog)](https://unity.com/blog/unity-ai-mcp-how-to-get-started)
-- [CoderGamester/mcp-unity (또 다른 서드파티 구현)](https://github.com/codergamester/mcp-unity)
+- [Comparing Coplay and Unity MCP (Coplay 블로그 — Tool 수 출처)](https://coplay.dev/blog/comparing-coplay-and-unity-mcp)
