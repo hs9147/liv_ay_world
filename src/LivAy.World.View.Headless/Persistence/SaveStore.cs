@@ -1,0 +1,247 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json.Nodes;
+using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Commands;
+using LivAy.World.Kernel.WorldModel;
+
+namespace LivAy.World.View.Headless.Persistence;
+
+/// <summary>
+/// 저장 레이아웃 (설계서 §6.2):
+///   {dir}/snapshots/{snapshotId}.snap.gz   헤더 + 본문 (gzip JSON)
+///   {dir}/cmdlog/{segment:D4}.json         CommandEnvelope append-only, 세그먼트 롤링
+///   {dir}/hashes.jsonl                     {tick, stateHash} — 주기 기록
+///
+/// Snapshot + Command Log 혼합 방식 (ADR-003). 순수 Event Sourcing은 채택하지 않는다.
+/// </summary>
+public static class SaveStore
+{
+    /// <summary>세그먼트당 Command 수. 롤링 동작을 실제로 타도록 작게 잡는다.</summary>
+    public const int SegmentSize = 64;
+
+    public sealed class SaveHeader
+    {
+        public string WorldId = "";
+        public long Tick;
+        public string SchemaVersion = "";
+        public string RuntimeVersion = "";
+        public string StateHash = "";
+    }
+
+    // ── 쓰기 ──
+
+    public static void Write(string dir, WorldState initial,
+        IReadOnlyList<CommandEnvelope> log, IReadOnlyList<(long Tick, ulong Hash)> hashes)
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "snapshots"));
+        Directory.CreateDirectory(Path.Combine(dir, "cmdlog"));
+
+        WriteSnapshot(dir, "initial", initial);
+
+        // 세그먼트 롤링 — 하나의 거대 파일을 만들지 않는다
+        int segment = 0;
+        for (int i = 0; i < log.Count; i += SegmentSize, segment++)
+        {
+            var slice = new List<CommandEnvelope>();
+            for (int j = i; j < System.Math.Min(i + SegmentSize, log.Count); j++)
+                slice.Add(log[j]);
+            File.WriteAllBytes(SegmentPath(dir, segment), CommandLogCodec.Encode(slice));
+        }
+
+        var lines = new StringBuilder();
+        foreach (var (tick, hash) in hashes)
+            lines.Append('{').Append("\"tick\":").Append(tick)
+                 .Append(",\"stateHash\":\"").Append(hash.ToString("x16")).Append("\"}\n");
+        File.WriteAllText(Path.Combine(dir, "hashes.jsonl"), lines.ToString());
+    }
+
+    public static void WriteSnapshot(string dir, string snapshotId, WorldState world)
+    {
+        var header = new JsonObject
+        {
+            ["worldId"] = world.Meta.WorldId,
+            ["tick"] = world.Tick,
+            ["schemaVersion"] = world.Meta.SchemaVersion,
+            ["runtimeVersion"] = world.Meta.RuntimeVersion,
+            ["stateHash"] = world.ComputeStateHash().ToString("x16"),
+        };
+        byte[] body = new JsonSnapshotCodec().Encode(world);
+
+        // 헤더는 압축 없이 앞에 두어 본문을 풀지 않고도 읽을 수 있게 한다
+        string path = Path.Combine(dir, "snapshots", $"{snapshotId}.snap.gz");
+        using var file = File.Create(path);
+        byte[] headerBytes = Encoding.UTF8.GetBytes(header.ToJsonString());
+        file.Write(BitConverter.GetBytes(headerBytes.Length));
+        file.Write(headerBytes);
+        using var gzip = new GZipStream(file, CompressionLevel.Optimal);
+        gzip.Write(body);
+    }
+
+    // ── 읽기 ──
+
+    public static (SaveHeader Header, WorldState World) ReadSnapshot(string dir, string snapshotId)
+    {
+        string path = Path.Combine(dir, "snapshots", $"{snapshotId}.snap.gz");
+        using var file = File.OpenRead(path);
+
+        var lengthBytes = new byte[4];
+        file.ReadExactly(lengthBytes);
+        var headerBytes = new byte[BitConverter.ToInt32(lengthBytes)];
+        file.ReadExactly(headerBytes);
+        var json = (JsonObject)JsonNode.Parse(headerBytes)!;
+
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var buffer = new MemoryStream();
+        gzip.CopyTo(buffer);
+
+        var header = new SaveHeader
+        {
+            WorldId = (string)json["worldId"]!,
+            Tick = (long)json["tick"]!,
+            SchemaVersion = (string)json["schemaVersion"]!,
+            RuntimeVersion = (string)json["runtimeVersion"]!,
+            StateHash = (string)json["stateHash"]!,
+        };
+        return (header, new JsonSnapshotCodec().Decode(buffer.ToArray()));
+    }
+
+    public static List<CommandEnvelope> ReadCommandLog(string dir)
+    {
+        var log = new List<CommandEnvelope>();
+        string cmdDir = Path.Combine(dir, "cmdlog");
+        if (!Directory.Exists(cmdDir))
+            return log;
+
+        var files = Directory.GetFiles(cmdDir, "*.json");
+        Array.Sort(files, StringComparer.Ordinal);   // 0000, 0001, ... 순서 보장
+        foreach (var file in files)
+            log.AddRange(CommandLogCodec.Decode(File.ReadAllBytes(file)));
+        return log;
+    }
+
+    public static List<(long Tick, ulong Hash)> ReadHashes(string dir)
+    {
+        var result = new List<(long, ulong)>();
+        string path = Path.Combine(dir, "hashes.jsonl");
+        if (!File.Exists(path))
+            return result;
+
+        foreach (var line in File.ReadAllLines(path))
+        {
+            if (line.Length == 0) continue;
+            var json = (JsonObject)JsonNode.Parse(line)!;
+            result.Add(((long)json["tick"]!,
+                Convert.ToUInt64((string)json["stateHash"]!, 16)));
+        }
+        return result;
+    }
+
+    private static string SegmentPath(string dir, int segment) =>
+        Path.Combine(dir, "cmdlog", $"{segment:D4}.json");
+
+    // ── Replay ──
+
+    public sealed class ReplayReport
+    {
+        public bool Match;
+        public long TicksReplayed;
+        public int CommandsReplayed;
+        public int CheckpointsCompared;
+        /// <summary>첫 발산 지점. Match=false일 때만 유효하다.</summary>
+        public long? DivergedAtTick;
+        public ulong ExpectedHash;
+        public ulong ActualHash;
+        /// <summary>복원된 시작 스냅샷의 해시 — 발산이 저장 단계인지 재생 단계인지 가른다.</summary>
+        public ulong InitialHash;
+        /// <summary>발산 구간에서 실행된 Command — 버그 재현의 출발점 (성공 기준 6).</summary>
+        public List<string> SuspectCommands = new();
+    }
+
+    /// <summary>
+    /// initial snapshot을 복원해 Command Log를 tick 순서대로 재생하고, 기록된 해시와
+    /// 대조한다. 불일치하면 첫 발산 Tick과 그 구간의 Command를 보고한다.
+    /// </summary>
+    public static ReplayReport Replay(string dir)
+    {
+        var (_, world) = ReadSnapshot(dir, "initial");
+        var log = ReadCommandLog(dir);
+        var hashes = ReadHashes(dir);
+
+        var rt = KernelBootstrap.CreateAround(world);
+        var scope = new ExecScope(new ActorRef(ActorKind.System, "replay"), "trace-replay");
+
+        var byTick = new Dictionary<long, List<CommandEnvelope>>();
+        long maxTick = world.Tick;
+        foreach (var cmd in log)
+        {
+            if (!byTick.TryGetValue(cmd.Tick, out var list))
+                byTick[cmd.Tick] = list = new List<CommandEnvelope>();
+            list.Add(cmd);
+            if (cmd.Tick > maxTick) maxTick = cmd.Tick;
+        }
+        foreach (var (tick, _) in hashes)
+            if (tick > maxTick) maxTick = tick;
+
+        var expected = new Dictionary<long, ulong>();
+        foreach (var (tick, hash) in hashes)
+            expected[tick] = hash;
+
+        var report = new ReplayReport { Match = true };
+        long startTick = world.Tick;
+        report.InitialHash = world.ComputeStateHash();
+
+        void Apply(long tick)
+        {
+            if (!byTick.TryGetValue(tick, out var commands))
+                return;
+            foreach (var cmd in commands)
+                rt.Bus.Execute(cmd, scope);
+            report.CommandsReplayed += commands.Count;
+        }
+
+        // 기록 시점의 실행 순서를 그대로 따른다: 해당 Tick의 시스템이 돈 뒤에
+        // 그 Tick에서 발행된 Command가 적용된다. 시작 Tick의 Command가 먼저다.
+        Apply(startTick);
+
+        for (long tick = startTick + 1; tick <= maxTick; tick++)
+        {
+            rt.Simulator.RunTick();
+            Apply(tick);
+
+            if (!expected.TryGetValue(tick, out var want))
+                continue;
+
+            report.CheckpointsCompared++;
+            ulong got = rt.World.ComputeStateHash();
+            if (got == want)
+                continue;
+
+            report.Match = false;
+            report.DivergedAtTick = tick;
+            report.ExpectedHash = want;
+            report.ActualHash = got;
+            foreach (var cmd in log)
+                if (cmd.Tick <= tick && cmd.Tick > PreviousCheckpoint(hashes, tick))
+                    report.SuspectCommands.Add($"tick {cmd.Tick} {cmd.Type} ({cmd.CommandId})");
+            break;
+        }
+
+        report.TicksReplayed = rt.World.Tick - startTick;
+        return report;
+    }
+
+    /// <summary>
+    /// 발산 구간 (previous, diverged]의 하한 — 직전 성공 체크포인트.
+    /// 직전 체크포인트가 없으면 -1을 돌려 로그 처음부터를 구간으로 삼는다
+    /// (시작 Tick에 발행된 Command도 용의선상에 있다).
+    /// </summary>
+    private static long PreviousCheckpoint(List<(long Tick, ulong Hash)> hashes, long divergedTick)
+    {
+        long previous = -1;
+        foreach (var (tick, _) in hashes)
+            if (tick < divergedTick && tick > previous)
+                previous = tick;
+        return previous;
+    }
+}

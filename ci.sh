@@ -29,6 +29,10 @@ dotnet run --project "$CLI" -c Release --no-build -- bench
 echo "== parity (Headless 기준 해시) =="
 dotnet run --project "$CLI" -c Release --no-build -- parity
 
+echo "== save / replay (디스크 왕복) =="
+dotnet run --project "$CLI" -c Release --no-build -- save
+dotnet run --project "$CLI" -c Release --no-build -- replay
+
 echo "== agent (mock LLM) =="
 dotnet run --project "$CLI" -c Release --no-build -- agent \
   --world "$FIXTURES/village-guard.world.json" \

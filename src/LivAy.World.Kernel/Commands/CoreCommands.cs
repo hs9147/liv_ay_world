@@ -82,8 +82,11 @@ namespace LivAy.World.Kernel.Commands
 
             ctx.World.Components.Store<GridPosition>()
                 .Set(id, new GridPosition { RegionId = p.RegionId, Value = p.Pos });
+            // Payload의 인스턴스를 그대로 붙이면 Command Log가 불변이 아니게 된다 —
+            // 이후 System이 컴포넌트를 변형하면 로그에 담긴 값도 함께 바뀌어
+            // Replay가 다른 초기 상태에서 출발한다 (성공 기준 6 위반).
             foreach (var c in p.Components)
-                ctx.World.Components.StoreFor(c).SetBoxed(id, c);
+                ctx.World.Components.StoreFor(c).SetBoxed(id, c.Clone());
 
             result.CreatedEntities.Add(id);
             ctx.Events.Emit(CoreEvents.EntitySpawned, id,
@@ -178,7 +181,8 @@ namespace LivAy.World.Kernel.Commands
         private static void ExecuteSetComponent(CommandContext ctx, object payload, CommandResult result)
         {
             var p = (SetComponentPayload)payload;
-            ctx.World.Components.StoreFor(p.Component).SetBoxed(p.Entity, p.Component);
+            // spawn과 같은 이유로 복사해서 붙인다 (Command Log 불변성)
+            ctx.World.Components.StoreFor(p.Component).SetBoxed(p.Entity, p.Component.Clone());
             ctx.Events.Emit(CoreEvents.PropertyChanged, p.Entity,
                 ("component", ctx.World.Components.StoreFor(p.Component).SchemaName));
         }

@@ -93,8 +93,14 @@ public static class ComponentJsonCodecs
             j => new Ownership { OwnerType = (string)j["type"]!, OwnerId = (string)j["id"]! }),
 
         ["Persistence"] = (
-            c => new JsonObject { ["save"] = ((Persistence)c).Save },
-            j => new Persistence { Save = (bool)j["save"]! }),
+            c => new JsonObject
+            {
+                ["save"] = ((LivAy.World.Kernel.Domain.Components.Persistence)c).Save,
+            },
+            j => new LivAy.World.Kernel.Domain.Components.Persistence
+            {
+                Save = (bool)j["save"]!,
+            }),
     };
 
     public static JsonObject Write(string schemaName, IComponent component) =>

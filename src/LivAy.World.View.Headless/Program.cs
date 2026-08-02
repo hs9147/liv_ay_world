@@ -15,6 +15,8 @@ public static class Program
                 "agent" => RunAgent(args),
                 "parity" => RunParity(args),
                 "plugins" => ListPlugins(args),
+                "save" => RunSave(args),
+                "replay" => RunReplay(args),
                 _ => Usage(),
             };
         }
@@ -65,6 +67,61 @@ public static class Program
             return 2;
         }
         return Agent.AgentRunner.Run(world, task, llm, schemas, trace);
+    }
+
+    /// <summary>시나리오를 실행해 Snapshot·CommandLog·해시를 디스크에 저장한다 (설계서 §6.2).</summary>
+    private static int RunSave(string[] args)
+    {
+        string scenario = Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/parity/basic.parity.txt");
+        string outDir = Path.Combine(FindRepoRoot(), "artifacts/save");
+        for (int i = 1; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--scenario") scenario = args[i + 1];
+            if (args[i] == "--out") outDir = args[i + 1];
+        }
+
+        var result = LivAy.World.Kernel.Parity.ParityScenario.Run(File.ReadAllText(scenario));
+        var hashes = new List<(long, ulong)>();
+        foreach (var c in result.Checkpoints)
+            hashes.Add((c.Tick, c.Hash));
+
+        Persistence.SaveStore.Write(outDir, result.InitialWorld!,
+            result.Runtime!.Bus.ExecutedLog, hashes);
+
+        Console.WriteLine($"saved → {outDir}");
+        Console.WriteLine($"  initial tick {result.InitialWorld!.Tick} " +
+            $"hash {result.InitialWorld.ComputeStateHash():x16}");
+        Console.WriteLine($"  commands {result.Runtime.Bus.ExecutedLog.Count}, " +
+            $"checkpoints {hashes.Count}, final tick {result.FinalTick}");
+        return 0;
+    }
+
+    /// <summary>저장된 Snapshot + CommandLog를 재생해 해시를 대조한다 (성공 기준 6).</summary>
+    private static int RunReplay(string[] args)
+    {
+        string dir = Path.Combine(FindRepoRoot(), "artifacts/save");
+        for (int i = 1; i < args.Length - 1; i++)
+            if (args[i] == "--dir") dir = args[i + 1];
+
+        var report = Persistence.SaveStore.Replay(dir);
+        Console.WriteLine($"replay {dir}");
+        Console.WriteLine($"  initial hash {report.InitialHash:x16}");
+        Console.WriteLine($"  ticks {report.TicksReplayed}, commands {report.CommandsReplayed}, " +
+            $"checkpoints {report.CheckpointsCompared}");
+
+        if (report.Match)
+        {
+            Console.WriteLine("replay: MATCH");
+            return 0;
+        }
+
+        Console.WriteLine($"replay: DIVERGED at tick {report.DivergedAtTick}");
+        Console.WriteLine($"  expected {report.ExpectedHash:x16}, got {report.ActualHash:x16}");
+        Console.WriteLine("  발산 구간 Command:");
+        foreach (var cmd in report.SuspectCommands)
+            Console.WriteLine($"    {cmd}");
+        return 1;
     }
 
     /// <summary>plugins/ 폴더에서 발견·로드해 등록 결과를 보고한다 (성공 기준 5).</summary>
@@ -152,6 +209,9 @@ public static class Program
         Console.WriteLine("  run --world <spec.json> [--ticks N]  WorldSpec 실행");
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");
         Console.WriteLine("        [--trace out.jsonl]          WorldTask 실행 (Phase 2 CI)");
+        Console.WriteLine("  save [--scenario <f>] [--out <dir>]   Snapshot·CommandLog·해시 저장");
+        Console.WriteLine("  replay [--dir <dir>]                 재생 대조 (발산 Tick 보고)");
+        Console.WriteLine("  plugins [--dir <dir>]                Plugin 발견·로드");
         Console.WriteLine("  parity [--file <scenario.txt>] [--expect <hash>]");
         Console.WriteLine("                                     Headless↔Unity 결정론 대조");
         return 2;

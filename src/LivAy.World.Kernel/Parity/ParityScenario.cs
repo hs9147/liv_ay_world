@@ -42,6 +42,15 @@ namespace LivAy.World.Kernel.Parity
             /// <summary>마지막 체크포인트 이후 상태까지 포함한 최종 해시.</summary>
             public ulong FinalHash;
             public long FinalTick;
+
+            /// <summary>실행이 끝난 런타임 — Command Log 접근용 (save).</summary>
+            public KernelRuntime? Runtime;
+
+            /// <summary>
+            /// 첫 Command 직전의 월드 사본. Replay 시작점이다 — 여기에 Command Log를
+            /// 재생하면 FinalHash가 재현되어야 한다 (성공 기준 6).
+            /// </summary>
+            public WorldState? InitialWorld;
         }
 
         public static Result Run(string scenarioText)
@@ -94,6 +103,7 @@ namespace LivAy.World.Kernel.Parity
                     case "spawn":
                     {
                         var rt = Ready(runtime, lineNo);
+                        result.InitialWorld ??= rt.World.Clone();
                         Require(t.Length >= 4, lineNo, "spawn <regionId> <x> <y> [speed=N] [tags=a,b]");
                         var payload = new SpawnEntityPayload
                         {
@@ -124,6 +134,7 @@ namespace LivAy.World.Kernel.Parity
                     case "move":
                     {
                         var rt = Ready(runtime, lineNo);
+                        result.InitialWorld ??= rt.World.Clone();
                         Require(t.Length == 4, lineNo, "move @<spawnIndex> <x> <y>");
                         Require(t[1].Length > 1 && t[1][0] == '@', lineNo, "대상은 @인덱스 형식");
                         int index = int.Parse(t[1].Substring(1));
@@ -163,6 +174,8 @@ namespace LivAy.World.Kernel.Parity
             }
 
             var final = Ready(runtime, lineNo);
+            result.Runtime = final;
+            result.InitialWorld ??= final.World.Clone();
             result.FinalHash = final.World.ComputeStateHash();
             result.FinalTick = final.World.Tick;
             return result;

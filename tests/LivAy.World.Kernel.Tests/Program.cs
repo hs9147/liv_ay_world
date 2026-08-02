@@ -41,6 +41,9 @@ public static class Program
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
         ("Plugin: plugin.json ↔ 코드 Manifest 일치 (D-08)", PluginManifestMatchesJson),
+        ("Save: Command Log 불변성 — 사후 변형 차단", CommandLogImmutability),
+        ("Save: 디스크 왕복 Replay 일치", SaveReplayRoundtrip),
+        ("Save: 변조 감지 — 첫 발산 Tick 보고", SaveReplayTamperDetection),
     };
 
     public static int Main()
@@ -1055,6 +1058,120 @@ public static class Program
         var codePerms = code.Permissions.Select(p => p.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         True(jsonPerms.SetEquals(codePerms),
             $"permissions: json[{string.Join(",", jsonPerms)}] vs code[{string.Join(",", codePerms)}]");
+    }
+
+    // ── Save / Replay (설계서 §6.2, 성공 기준 6) ──
+
+    /// <summary>
+    /// Command Log는 발행 시점의 값을 보존해야 한다. spawn payload의 Component
+    /// 인스턴스를 그대로 엔티티에 붙이면 이후 System이 그것을 변형해 로그가
+    /// 사후에 바뀌고, Replay가 다른 초기 상태에서 출발한다.
+    /// </summary>
+    private static void CommandLogImmutability()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-imm");
+
+        var movement = new Movement { MilliTilesPerTick = 400 };
+        var envelope = new CommandEnvelope
+        {
+            CommandId = "im1",
+            Type = CoreCommands.SpawnEntity,
+            Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main",
+                Pos = new GridPos(1, 1),
+                Components = { movement },
+            },
+        };
+        var spawn = rt.Bus.Execute(envelope, scope);
+        var entity = spawn.CreatedEntities[0];
+
+        // 월드를 진행시켜 엔티티의 Movement를 변형한다
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "im2", Type = CoreCommands.MoveEntity, Source = scope.Actor,
+            Payload = new MoveEntityPayload { Entity = entity, Target = new GridPos(8, 1) },
+        }, scope);
+        rt.Simulator.RunTicks(5);
+
+        var live = rt.World.Components.Store<Movement>().Get(entity);
+        True(live.HasTarget || live.AccumMilli != 0 || live.Target.X == 8,
+            "월드 상태가 실제로 변형됐다");
+
+        // 로그에 담긴 payload는 발행 시점 값 그대로여야 한다
+        Eq(false, movement.HasTarget, "payload는 이동 목표를 갖지 않는다");
+        Eq(0, movement.AccumMilli, "payload는 누적치를 갖지 않는다");
+        True(!ReferenceEquals(live, movement), "월드 컴포넌트와 payload는 별개 인스턴스");
+    }
+
+    private static string TempSaveDir()
+    {
+        string dir = Path.Combine(Path.GetTempPath(),
+            "livay-save-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static (string Dir, ulong FinalHash) WriteScenarioSave()
+    {
+        string text = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/parity/basic.parity.txt"));
+        var result = LivAy.World.Kernel.Parity.ParityScenario.Run(text);
+
+        var hashes = new List<(long, ulong)>();
+        foreach (var c in result.Checkpoints)
+            hashes.Add((c.Tick, c.Hash));
+
+        string dir = TempSaveDir();
+        LivAy.World.View.Headless.Persistence.SaveStore.Write(
+            dir, result.InitialWorld!, result.Runtime!.Bus.ExecutedLog, hashes);
+        return (dir, result.FinalHash);
+    }
+
+    private static void SaveReplayRoundtrip()
+    {
+        var (dir, _) = WriteScenarioSave();
+        try
+        {
+            // 디스크 레이아웃 (설계서 §6.2)
+            True(File.Exists(Path.Combine(dir, "snapshots", "initial.snap.gz")), "snapshot 파일");
+            True(Directory.GetFiles(Path.Combine(dir, "cmdlog"), "*.json").Length >= 1, "cmdlog 세그먼트");
+            True(File.Exists(Path.Combine(dir, "hashes.jsonl")), "hashes.jsonl");
+
+            // 헤더는 본문을 풀지 않고 읽힌다
+            var (header, world) = LivAy.World.View.Headless.Persistence.SaveStore
+                .ReadSnapshot(dir, "initial");
+            Eq("parity_basic", header.WorldId, "헤더 worldId");
+            Eq(world.ComputeStateHash().ToString("x16"), header.StateHash, "헤더 해시 일치");
+
+            var report = LivAy.World.View.Headless.Persistence.SaveStore.Replay(dir);
+            True(report.Match, $"replay 불일치: tick {report.DivergedAtTick}");
+            Eq(3, report.CheckpointsCompared, "체크포인트 3개 대조");
+            Eq(6, report.CommandsReplayed, "Command 6개 재생");
+            Eq(70L, report.TicksReplayed, "70 tick 재생");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static void SaveReplayTamperDetection()
+    {
+        var (dir, _) = WriteScenarioSave();
+        try
+        {
+            // 첫 세그먼트의 move 목표를 변조한다 — 첫 체크포인트(tick 10)에서 드러나야 한다
+            string segment = Path.Combine(dir, "cmdlog", "0000.json");
+            string json = File.ReadAllText(segment);
+            True(json.Contains("\"tx\":20"), "변조 대상 존재");
+            File.WriteAllText(segment, json.Replace("\"tx\":20", "\"tx\":19"));
+
+            var report = LivAy.World.View.Headless.Persistence.SaveStore.Replay(dir);
+            True(!report.Match, "변조가 감지되어야 한다");
+            Eq(10L, report.DivergedAtTick, "첫 발산 Tick");
+            True(report.SuspectCommands.Count > 0, "발산 구간 Command 보고");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static int CountBlocked(byte[] collision)
