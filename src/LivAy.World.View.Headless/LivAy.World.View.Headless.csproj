@@ -19,6 +19,8 @@
     -->
     <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.Interaction\LivAy.World.Plugin.Interaction.csproj"
                       ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.StoryAdapter\LivAy.World.Plugin.StoryAdapter.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

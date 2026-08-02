@@ -46,6 +46,9 @@ public static class Program
         ("Save: 변조 감지 — 첫 발산 Tick 보고", SaveReplayTamperDetection),
         ("Validator: Navigation — 고립 구역·도달 불가 엔티티", NavigationValidatorChecks),
         ("Validator: scope 선택·Commit 게이트 비차단", ValidationScopes),
+        ("Story: 장면 적용 — cast 배치·재배치·상태·플래그", StorySceneApply),
+        ("Story: 검증 — 미등장 캐릭터·범위 밖 값·차단 셀", StoryValidation),
+        ("Story: Event 필터 분류", StoryEventFilter),
     };
 
     public static int Main()
@@ -1248,6 +1251,158 @@ public static class Program
         True(budget.Issues.Exists(i =>
             i.Code == LivAy.World.Kernel.Validation.RuntimeValidator.EntityBudgetCode),
             "예산 경고 보고");
+    }
+
+    // ── Story Adapter (성공 기준 4, 설계서 §10) ──
+
+    private static LivAy.World.Kernel.Bootstrap.KernelRuntime StoryRuntime()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        return rt;
+    }
+
+    private static LivAy.World.Plugin.StoryAdapter.ScenePayload Scene1() => new()
+    {
+        SceneId = "scene_01",
+        RegionId = "main",
+        Cast =
+        {
+            new LivAy.World.Plugin.StoryAdapter.SceneCast
+            {
+                CharacterId = "hero", TemplateId = "npc.hero",
+                HasSpawn = true, Spawn = new GridPos(3, 3),
+            },
+            new LivAy.World.Plugin.StoryAdapter.SceneCast
+            {
+                CharacterId = "villager", TemplateId = "npc.villager",
+                HasSpawn = true, Spawn = new GridPos(5, 3),
+            },
+        },
+        StateDeltas =
+        {
+            new LivAy.World.Plugin.StoryAdapter.SceneStateDelta
+            {
+                CharacterId = "hero",
+                Joy = 70, Anger = 10,
+                Affinity = { ["villager"] = 65 },
+            },
+        },
+        Progress = { ("intro", 3) },
+        Flags = { ("met_villager", true) },
+    };
+
+    private static void StorySceneApply()
+    {
+        var rt = StoryRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-story");
+
+        var result = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, Scene1(), scope);
+        True(result.Applied, $"장면 적용: {result.ErrorCode}");
+        Eq(0, result.Warnings.Count, string.Join(" / ", result.Warnings));
+        Eq(2, result.SpawnedEntities.Count, "cast 2명 생성");
+        Eq(4, result.CommandsIssued, "enter_scene + delta + progress + flag");
+
+        // 상태가 Component에 반영된다
+        var hero = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(rt.World, "hero")!.Value;
+        var state = rt.World.Components
+            .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Get(hero);
+        Eq(70, state.Joy, "감정 반영");
+        Eq(10, state.Anger, "감정 반영");
+        Eq(50, state.Sorrow, "미지정 감정은 기본값 유지");
+        Eq(65, state.Affinity["villager"], "관계 반영");
+
+        // 진행도·플래그는 Globals의 story.* 네임스페이스로
+        Eq("3", rt.World.Globals["story.progress.intro"], "진행도");
+        Eq("true", rt.World.Globals["story.flag.met_villager"], "플래그");
+
+        // 같은 캐릭터로 장면을 다시 적용하면 중복 생성 없이 재배치된다
+        var scene2 = Scene1();
+        scene2.SceneId = "scene_02";
+        scene2.Cast[0].Spawn = new GridPos(7, 7);
+        scene2.StateDeltas.Clear();
+        scene2.Progress.Clear();
+        scene2.Flags.Clear();
+
+        var again = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, scene2, scope);
+        True(again.Applied, "재적용");
+        Eq(0, again.SpawnedEntities.Count, "중복 spawn 없음");
+        Eq(2, rt.World.Entities.AliveCount, "엔티티 수 유지");
+        Eq(new GridPos(7, 7),
+            rt.World.Components.Store<GridPosition>().Get(hero).Value, "재배치됨");
+    }
+
+    private static void StoryValidation()
+    {
+        var rt = StoryRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-story");
+
+        CommandResult Issue(string type, object payload) => rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "sv", Type = type, Source = scope.Actor, Payload = payload,
+        }, scope);
+
+        // enter_scene 없이 상태 변경 → 미등장 캐릭터
+        Eq("STORY_UNKNOWN_CHARACTER", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
+            new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
+            {
+                CharacterId = "ghost", Joy = 50,
+            }).ErrorCode, "미등장 캐릭터 거절");
+
+        // 차단 셀 (10,8)에 배치 시도
+        Eq(ErrorCodes.TileBlocked, Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene,
+            new LivAy.World.Plugin.StoryAdapter.EnterScenePayload
+            {
+                SceneId = "s", RegionId = "main",
+                Cast =
+                {
+                    new LivAy.World.Plugin.StoryAdapter.CastMember
+                    {
+                        CharacterId = "x", HasSpawn = true, Spawn = new GridPos(10, 8),
+                    },
+                },
+            }).ErrorCode, "차단 셀 배치 거절");
+
+        // 정상 등장 후 범위 밖 값 → backend가 클램핑했더라도 신뢰 경계에서 재확인
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, Scene1(), scope);
+        Eq("STORY_VALUE_OUT_OF_RANGE", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
+            new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
+            {
+                CharacterId = "hero", Joy = 150,
+            }).ErrorCode, "감정 범위 초과 거절");
+        Eq("STORY_VALUE_OUT_OF_RANGE", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
+            new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
+            {
+                CharacterId = "hero", Affinity = { ["villager"] = -5 },
+            }).ErrorCode, "관계 범위 밖 거절");
+
+        // 실패한 장면은 Applied=false와 오류 코드를 돌려준다
+        var bad = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt,
+            new LivAy.World.Plugin.StoryAdapter.ScenePayload
+            {
+                SceneId = "bad", RegionId = "nowhere",
+            }, scope);
+        True(!bad.Applied, "존재하지 않는 Region 거절");
+        Eq(ErrorCodes.RegionNotFound, bad.ErrorCode, "오류 코드 전달");
+    }
+
+    private static void StoryEventFilter()
+    {
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Pass,
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("REGION_ENTERED"), "통과");
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Pass,
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("story.SCENE_ENTERED"), "프리픽스 통과");
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Pass,
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("interaction.TRIGGERED"), "플러그인 통과");
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.SummaryOnly,
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("ENTITY_MOVED"), "요약만");
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Block,
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("TICK_STARTED"), "차단");
     }
 
     private static int CountBlocked(byte[] collision)

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LivAy.World.Plugin.StoryAdapter</RootNamespace>
+    <!--
+      순수 변환 플러그인 (D-10): 네트워크·JSON 의존성 없음.
+      ScenePayload 수신과 직렬화는 앱 셸이 담당한다.
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LivAy.World.Kernel\LivAy.World.Kernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

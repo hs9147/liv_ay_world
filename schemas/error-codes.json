@@ -238,6 +238,20 @@
       "replannable": true,
       "implemented": true,
       "description": "활성 Entity가 성능 목표를 초과 — Validator 경고 (기획서 §11)"
+    },
+    {
+      "code": "STORY_UNKNOWN_CHARACTER",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "등장하지 않은 캐릭터의 상태 변경 — enter_scene이 선행되어야 함 (story plugin)"
+    },
+    {
+      "code": "STORY_VALUE_OUT_OF_RANGE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "감정·관계 값이 0~100 범위 밖 또는 진행도가 음수 (story plugin)"
     }
   ]
 }
