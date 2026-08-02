@@ -49,6 +49,7 @@ public static class Program
         ("Story: 장면 적용 — cast 배치·재배치·상태·플래그", StorySceneApply),
         ("Story: 검증 — 미등장 캐릭터·범위 밖 값·차단 셀", StoryValidation),
         ("Story: Event 필터 분류", StoryEventFilter),
+        ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
     };
 
     public static int Main()
@@ -1403,6 +1404,100 @@ public static class Program
             LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("ENTITY_MOVED"), "요약만");
         Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Block,
             LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("TICK_STARTED"), "차단");
+    }
+
+    /// <summary>
+    /// backend는 미상 인물에게 temp_* ID를 주고 나중에 실제 인물로 병합한다
+    /// (game_service의 char_links). World가 따라가지 않으면 한 인물에 엔티티가
+    /// 둘 남는다.
+    /// </summary>
+    private static void StoryCharacterMerge()
+    {
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-story");
+
+        LivAy.World.Plugin.StoryAdapter.ScenePayload TempScene() => new()
+        {
+            SceneId = "s_temp", RegionId = "main",
+            Cast =
+            {
+                new LivAy.World.Plugin.StoryAdapter.SceneCast
+                {
+                    CharacterId = "temp_stranger", TemplateId = "npc.unknown",
+                    HasSpawn = true, Spawn = new GridPos(4, 4),
+                },
+            },
+        };
+
+        // 케이스 1: 실제 캐릭터가 아직 없다 → 임시 엔티티를 승계 (위치·상태 보존)
+        {
+            var rt = StoryRuntime();
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, TempScene(), scope);
+            var tempEntity = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "temp_stranger")!.Value;
+
+            var merged = new LivAy.World.Plugin.StoryAdapter.ScenePayload
+            {
+                SceneId = "s_merge", RegionId = "main",
+                CharLinks = { ("temp_stranger", "char_abcd1234") },
+            };
+            var result = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, merged, scope);
+            Eq(0, result.Warnings.Count, string.Join(" / ", result.Warnings));
+
+            Eq(1, rt.World.Entities.AliveCount, "엔티티가 늘지 않는다");
+            Eq(tempEntity, LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "char_abcd1234"), "동일 엔티티가 승계된다");
+            True(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "temp_stranger") == null, "임시 매핑 제거");
+            Eq("char_abcd1234", rt.World.Components
+                .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>()
+                .Get(tempEntity).CharacterId, "NarrativeState의 characterId 갱신");
+            Eq(new GridPos(4, 4),
+                rt.World.Components.Store<GridPosition>().Get(tempEntity).Value, "위치 보존");
+        }
+
+        // 케이스 2: 실제 캐릭터가 이미 있다 → 임시 엔티티 제거
+        {
+            var rt = StoryRuntime();
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, Scene1(), scope);
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, TempScene(), scope);
+            Eq(3, rt.World.Entities.AliveCount, "hero + villager + temp");
+
+            var hero = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "hero")!.Value;
+            var result = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt,
+                new LivAy.World.Plugin.StoryAdapter.ScenePayload
+                {
+                    SceneId = "s_merge2", RegionId = "main",
+                    CharLinks = { ("temp_stranger", "hero") },
+                }, scope);
+            Eq(0, result.Warnings.Count, string.Join(" / ", result.Warnings));
+
+            Eq(2, rt.World.Entities.AliveCount, "임시 엔티티 제거됨");
+            Eq(hero, LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "hero"), "실제 캐릭터 유지");
+            True(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                .FindCharacter(rt.World, "temp_stranger") == null, "임시 매핑 제거");
+        }
+
+        // 케이스 3: 검증 — temp_ 아닌 원본, 미등장 임시 캐릭터
+        {
+            var rt = StoryRuntime();
+            CommandResult Merge(string temp, string real) => rt.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = "m", Type = LivAy.World.Plugin.StoryAdapter
+                    .StoryAdapterPlugin.MergeCharacter,
+                Source = scope.Actor,
+                Payload = new LivAy.World.Plugin.StoryAdapter.MergeCharacterPayload
+                {
+                    TempCharacterId = temp, RealCharacterId = real,
+                },
+            }, scope);
+
+            Eq(ErrorCodes.InvalidArgs, Merge("char_real", "char_other").ErrorCode,
+                "temp_ 프리픽스가 아닌 원본 거절");
+            Eq("STORY_UNKNOWN_CHARACTER", Merge("temp_ghost", "char_x").ErrorCode,
+                "등장하지 않은 임시 캐릭터 거절");
+        }
     }
 
     private static int CountBlocked(byte[] collision)

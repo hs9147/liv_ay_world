@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Domain.Components;
+using LivAy.World.Kernel.Events;
 using LivAy.World.Kernel.Ecs;
 using LivAy.World.Kernel.Math;
 using LivAy.World.Kernel.Plugins;
@@ -52,6 +53,18 @@ namespace LivAy.World.Plugin.StoryAdapter
         public bool Value;
     }
 
+    /// <summary>
+    /// backend의 char_links(temp→real 병합)에 대응한다. Story Manager는 원래 캐릭터
+    /// 목록에 없는 인물에게 "temp_" ID를 주고, 이후 실제 인물로 판명되면 real ID로
+    /// 병합한다(game_service의 _merge_char_state). World도 같이 옮기지 않으면
+    /// 한 인물에 엔티티가 둘 생기고 temp 쪽이 고아로 남는다.
+    /// </summary>
+    public sealed class MergeCharacterPayload
+    {
+        public string TempCharacterId = "";
+        public string RealCharacterId = "";
+    }
+
     public static class StoryErrors
     {
         public const string UnknownCharacter = "STORY_UNKNOWN_CHARACTER";
@@ -69,8 +82,10 @@ namespace LivAy.World.Plugin.StoryAdapter
         public const string ApplyStateDelta = "story.apply_state_delta";
         public const string SetProgress = "story.set_progress";
         public const string SetFlag = "story.set_flag";
+        public const string MergeCharacter = "story.merge_character";
         public const string SceneEnteredEvent = "story.SCENE_ENTERED";
         public const string StateChangedEvent = "story.STATE_CHANGED";
+        public const string CharacterMergedEvent = "story.CHARACTER_MERGED";
 
         /// <summary>characterId → EntityId 매핑. Globals에 두어 Snapshot·Clone을 함께 탄다.</summary>
         private const string CastKeyPrefix = "plugin.story.char.";
@@ -86,6 +101,7 @@ namespace LivAy.World.Plugin.StoryAdapter
                 PluginPermission.WorldRead,
                 PluginPermission.WorldWrite,
                 PluginPermission.EntitySpawn,
+                PluginPermission.EntityDestroy,
                 PluginPermission.EventEmit,
             },
         };
@@ -108,6 +124,13 @@ namespace LivAy.World.Plugin.StoryAdapter
                 requiredPermissions: write));
             r.AddCommand(new CommandDescriptor(SetFlag, ValidateFlag, ExecuteFlag,
                 requiredPermissions: write));
+            r.AddCommand(new CommandDescriptor(MergeCharacter, ValidateMerge, ExecuteMerge,
+                requiredPermissions: new[]
+                {
+                    PluginPermission.WorldWrite,
+                    PluginPermission.EntityDestroy,
+                    PluginPermission.EventEmit,
+                }));
         }
 
         // ── characterId ↔ EntityId ──
@@ -255,6 +278,52 @@ namespace LivAy.World.Plugin.StoryAdapter
         {
             var p = (SetFlagPayload)payload;
             ctx.World.Globals[$"story.flag.{p.FlagId}"] = p.Value ? "true" : "false";
+        }
+
+        // ── story.merge_character (backend char_links 대응) ──
+
+        private static (string, string)? ValidateMerge(CommandContext ctx, object payload)
+        {
+            if (!(payload is MergeCharacterPayload p))
+                return (ErrorCodes.InvalidArgs, "payload must be MergeCharacterPayload");
+            if (!p.TempCharacterId.StartsWith("temp_", StringComparison.Ordinal))
+                return (ErrorCodes.InvalidArgs,
+                    $"병합 원본은 'temp_' 프리픽스여야 한다: {p.TempCharacterId}");
+            if (p.RealCharacterId.Length == 0 || p.RealCharacterId == p.TempCharacterId)
+                return (ErrorCodes.InvalidArgs, "병합 대상 ID가 유효하지 않다");
+            if (FindCharacter(ctx.World, p.TempCharacterId) == null)
+                return (StoryErrors.UnknownCharacter, $"등장하지 않은 임시 캐릭터: {p.TempCharacterId}");
+            return null;
+        }
+
+        private static void ExecuteMerge(CommandContext ctx, object payload, CommandResult result)
+        {
+            var p = (MergeCharacterPayload)payload;
+            var tempEntity = FindCharacter(ctx.World, p.TempCharacterId)!.Value;
+            var realEntity = FindCharacter(ctx.World, p.RealCharacterId);
+
+            if (realEntity == null)
+            {
+                // 실제 캐릭터가 아직 World에 없다 — 임시 엔티티를 그대로 승계시킨다.
+                // 위치·관계가 보존되므로 화면에서 인물이 사라졌다 나타나지 않는다.
+                ctx.World.Components.Store<NarrativeState>()
+                    .Get(tempEntity).CharacterId = p.RealCharacterId;
+                BindCharacter(ctx.World, p.RealCharacterId, tempEntity);
+            }
+            else
+            {
+                // 양쪽이 다 있으면 실제 캐릭터를 남기고 임시 엔티티를 제거한다.
+                // 상태 병합의 권위는 backend(_merge_char_state)에 있으므로 여기서
+                // 값을 합치지 않는다 — 이어지는 apply_state_delta가 실제 값을 싣고 온다.
+                ctx.World.Components.RemoveAll(tempEntity);
+                ctx.World.Entities.Destroy(tempEntity);
+                ctx.Events.Emit(CoreEvents.EntityDestroyed, tempEntity);
+            }
+
+            ctx.World.Globals.Remove(CastKeyPrefix + p.TempCharacterId);
+            ctx.Events.Emit(CharacterMergedEvent, null,
+                ("tempCharacterId", p.TempCharacterId),
+                ("realCharacterId", p.RealCharacterId));
         }
     }
 }

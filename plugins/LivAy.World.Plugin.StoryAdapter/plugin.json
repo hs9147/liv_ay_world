@@ -3,16 +3,32 @@
   "version": "0.1.0",
   "runtimeVersion": "1.x",
   "dependencies": [],
-  "supportedSpatialModes": ["grid2d", "grid3d"],
-  "components": ["NarrativeState"],
+  "supportedSpatialModes": [
+    "grid2d",
+    "grid3d"
+  ],
+  "components": [
+    "NarrativeState"
+  ],
   "systems": [],
   "commands": [
     "story.enter_scene",
     "story.apply_state_delta",
     "story.set_progress",
-    "story.set_flag"
+    "story.set_flag",
+    "story.merge_character"
   ],
-  "events": ["story.SCENE_ENTERED", "story.STATE_CHANGED"],
-  "permissions": ["world.read", "world.write", "entity.spawn", "event.emit"],
+  "events": [
+    "story.SCENE_ENTERED",
+    "story.STATE_CHANGED",
+    "story.CHARACTER_MERGED"
+  ],
+  "permissions": [
+    "world.read",
+    "world.write",
+    "entity.spawn",
+    "event.emit",
+    "entity.destroy"
+  ],
   "assemblyName": "LivAy.World.Plugin.StoryAdapter"
 }

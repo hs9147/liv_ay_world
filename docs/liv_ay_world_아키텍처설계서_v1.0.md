@@ -23,8 +23,7 @@ LivAy.World.sln
 │   ├── LivAy.World.Protocols.A2A/    (스키마 JSON만, 코드 없음 — MVP)
 │   ├── LivAy.World.View.Headless/    net8.0           콘솔 러너 + CLI Test Runner
 │   └── LivAy.World.View.Unity2D/     Unity asmdef     Unity 프로젝트 내 위치
-├── plugins/
-│   ├── LivAy.World.Plugin.Movement/     netstandard2.1 → Kernel.PluginSdk
+├── plugins/                             (Movement는 Core 잔류 — 기획서 §14.1 확정)
 │   ├── LivAy.World.Plugin.Interaction/  netstandard2.1 → Kernel.PluginSdk
 │   └── LivAy.World.Plugin.StoryAdapter/ netstandard2.1 → Kernel.PluginSdk
 ├── schemas/                          JSON Schema (Phase 0 산출물, 코드와 동기 유지)
@@ -487,6 +486,12 @@ public sealed class McpToolRegistry
     public ToolResult CallTool(string name, JsonDoc args, ExecScope scope);
 }
 ```
+
+> **구현 편차 (2026-08-02 확정)**: §1.1은 MCP Adapter를 별도 `Protocols.MCP` 프로젝트로 두지만,
+> 현재 구현은 `View.Headless/Mcp/`에 있다. JSON 라이브러리 선택(Unity=Newtonsoft vs
+> Headless=System.Text.Json)이 얽혀 있어, 지금 분리하면 중복 코덱만 생긴다.
+> Unity View는 Agent를 호출하지 않으므로 **Unity가 MCP를 필요로 할 때까지 현 위치를 유지**한다.
+> 그 시점에 직렬화 전략과 함께 한 번에 옮긴다.
 
 - **인프로세스 우선**: MVP의 Agent Harness는 같은 프로세스이므로 `McpToolRegistry`를 직접 호출한다. 단, Tool 정의·입출력은 MCP 스펙의 JSON 형태를 유지해, 후속에 stdio JSON-RPC 서버(`McpStdioServer`, Headless 전용 개발 도구)를 씌울 때 계약 변경이 없게 한다.
 - Tool 이름·스키마는 `schemas/mcp-tools/*.json`이 원본이고, 코드 생성이 아니라 시작 시 로드·대조(불일치 시 기동 실패)로 동기화한다.

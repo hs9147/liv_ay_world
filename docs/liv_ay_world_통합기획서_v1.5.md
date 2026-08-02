@@ -597,9 +597,11 @@ Agent 부하와 Simulation 부하의 독립 확장 필요, 외부 A2A 트래픽 
 - Unity 2D View, Headless View
 - 기본 Creator Inspector
 - Story Adapter Plugin (backend 연동)
-- 공식 Plugin 3종: **Movement / Interaction / StoryAdapter**
+- 공식 Plugin 2종: **Interaction / StoryAdapter**
 
-> **Movement의 위치 (미결)**: §5.2가 MovementSystem을 Core System 고정 순서에 넣고 있어 본 목록과 충돌한다. 현재 구현은 Movement를 **Core에 유지**했다 — Plugin으로 옮기면 `move_entity`가 네임스페이스 규칙에 따라 `movement.move_entity`가 되어 CommandLog 포맷과 이미 실증된 parity 해시가 바뀐다. Interaction Plugin으로 SDK의 실효성은 이미 증명됐으므로, Movement 이관은 이득 대비 파급이 크다고 판단해 보류한다. 이관이 필요하다고 결정되면 Command 네임스페이스 예외 규칙 또는 CommandLog 마이그레이션이 선행되어야 한다.
+> **Movement는 Core다 (2026-08-02 확정)**: v1.5 초안은 §5.2에서 MovementSystem을 Core System 고정 순서에 넣으면서 여기서는 공식 Plugin으로도 적었다. 이 모순을 **Core 유지**로 정리한다.
+>
+> 근거: ① 위치·이동은 커널의 근본 개념이고 §5.2의 System 실행 순서에 이미 고정돼 있다. ② Plugin으로 옮기면 네임스페이스 규칙상 `move_entity`가 `movement.move_entity`가 되어 CommandLog 포맷과 이미 실증된 parity 해시가 바뀌고, 저장된 save 데이터를 재생할 수 없게 된다. ③ Plugin SDK의 실효성은 Interaction·StoryAdapter 두 플러그인으로 이미 증명됐으므로 Movement 이관으로 추가로 얻는 것이 없다.
 
 ## 14.2 제외 (구 문서 대비 변경점 포함)
 
@@ -696,7 +698,7 @@ MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 �
 | 2 | AI가 Query와 Command만으로 테스트 월드를 수정 | 실증 (Mock LLM) | `agent` CLI, Agent 테스트 4종 |
 | 3 | 잘못된 변경은 Validator가 차단하고 Transaction Rollback 가능 | 실증 | TX 테스트 5종 (Validation 실패 시 Commit 거절) |
 | 4 | Story Manager를 backend 수정 없이 Story Adapter로 연결 | **부분 실증 (Plugin)** | StoryAdapter Plugin — ScenePayload → Command 변환, NarrativeState, Event 필터. 테스트 3종. 실 backend 연동(앱 셸 HTTP)은 합의 대기 |
-| 5 | Movement/Interaction Plugin을 Kernel 재컴파일 없이 설치·제거 | **부분 실증 (Interaction·StoryAdapter)** | `plugins` CLI — `artifacts/plugins/`의 DLL을 런타임 발견·로드. Plugin 테스트 4종. Movement는 Core 잔류 (§14.1 주석) |
+| 5 | 공식 Plugin을 Kernel 재컴파일 없이 설치·제거 | **실증** | `plugins` CLI — `artifacts/plugins/`의 DLL을 런타임 발견·로드 (Interaction·StoryAdapter 2종). Headless는 Plugin을 컴파일 타임에 참조하지 않는다. Plugin 테스트 4종 |
 | 6 | Command Log를 재생해 버그를 재현 | **실증 (디스크 왕복)** | `save`/`replay` — Snapshot+CommandLog 디스크 저장 후 재생, 해시 대조. 변조 시 첫 발산 Tick과 구간 Command 보고 |
 | 7 | 500개 이상의 활성 Entity를 목표 Tick에서 처리 | 실증 (Headless 1,000) | 벤치 K-1 (Unity 측 V-4 측정은 미완) |
 | 8 | World Agent가 Kernel 직접 참조 없이 MCP Tool만으로 수행 | 실증 | Agent Harness — Tool 14개 경유 |
@@ -709,11 +711,11 @@ MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 �
 | # | 항목 | 옵션 / 비고 |
 |---|---|---|
 | 1 | Phase별 일정·인력의 현실성 | §15 추정은 1~2인 가정. 실제 투입 인력 확정 후 재산정 |
-| 2 | Unity 에디션·버전 | Unity 6 LTS 권장. 라이선스 비용 확인 필요 |
+| ~~2~~ | ~~Unity 에디션·버전~~ | **확정 (2026-08-02)**: Unity 6000.3.20f1 (macOS Apple Silicon LTS). 실행·parity 대조 완료. 라이선스 비용만 별도 확인 |
 | 3 | Control Plane의 LLM 모델·예산 | backend의 기존 예산 캡 체계와 통합 여부 |
 | 4 | 크리에이터 제품 형태 | Unity 데스크톱 단독 vs liv_ay_studio(웹)와의 관계 정의 |
-| 5 | Story Adapter 계약의 backend 측 오너 | Phase 0에서 backend 담당과 합의 필요 |
-| 6 | 고정소수점 정밀도 | 1/1000 단위 제안. 이동·경로 계산 요구사항 검토 후 확정 |
+| 5 | Story Adapter 계약의 backend 측 오너 | Plugin 구현·검증 완료. 남은 것은 앱 셸 HTTP 연동 주체(#4와 연동)와 Event 수신 엔드포인트 신설 여부 |
+| ~~6~~ | ~~고정소수점 정밀도~~ | **확정 (2026-08-02)**: 1/1000 단위 (`Fx`). 구현·결정론 검증 완료 |
 | 7 | 3D Phase 착수 판단 기준 | 2D 제품 지표(사용률·콘텐츠 수) 기준 정의 |
 
 ---

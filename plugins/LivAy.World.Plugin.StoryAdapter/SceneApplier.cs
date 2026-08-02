@@ -31,6 +31,9 @@ namespace LivAy.World.Plugin.StoryAdapter
     {
         public string SceneId = "";
         public string RegionId = "";
+        /// <summary>backend char_links (temp→real 병합). cast 배치보다 먼저 적용된다.</summary>
+        public List<(string TempCharacterId, string RealCharacterId)> CharLinks =
+            new List<(string, string)>();
         public List<SceneCast> Cast = new List<SceneCast>();
         public List<SceneStateDelta> StateDeltas = new List<SceneStateDelta>();
         public List<(string EventId, int Value)> Progress = new List<(string, int)>();
@@ -75,6 +78,19 @@ namespace LivAy.World.Plugin.StoryAdapter
                 if (outcome.Status == CommandStatus.Success)
                     result.CommandsIssued++;
                 return outcome;
+            }
+
+            // 0) temp→real 병합이 가장 먼저다. cast 배치 뒤에 하면 같은 인물에
+            //    엔티티가 둘 생겼다가 하나를 지우게 되어 화면이 깜빡인다.
+            foreach (var (tempId, realId) in payload.CharLinks)
+            {
+                var outcome = Issue(StoryAdapterPlugin.MergeCharacter, new MergeCharacterPayload
+                {
+                    TempCharacterId = tempId,
+                    RealCharacterId = realId,
+                });
+                if (outcome.Status != CommandStatus.Success)
+                    result.Warnings.Add($"병합 {tempId}→{realId} 거절: {outcome.ErrorCode}");
             }
 
             // 1) 장면 전환 — cast 배치가 선행되어야 이후 상태 변경이 대상을 찾는다
