@@ -599,6 +599,8 @@ Agent 부하와 Simulation 부하의 독립 확장 필요, 외부 A2A 트래픽 
 - Story Adapter Plugin (backend 연동)
 - 공식 Plugin 3종: **Movement / Interaction / StoryAdapter**
 
+> **Movement의 위치 (미결)**: §5.2가 MovementSystem을 Core System 고정 순서에 넣고 있어 본 목록과 충돌한다. 현재 구현은 Movement를 **Core에 유지**했다 — Plugin으로 옮기면 `move_entity`가 네임스페이스 규칙에 따라 `movement.move_entity`가 되어 CommandLog 포맷과 이미 실증된 parity 해시가 바뀐다. Interaction Plugin으로 SDK의 실효성은 이미 증명됐으므로, Movement 이관은 이득 대비 파급이 크다고 판단해 보류한다. 이관이 필요하다고 결정되면 Command 네임스페이스 예외 규칙 또는 CommandLog 마이그레이션이 선행되어야 한다.
+
 ## 14.2 제외 (구 문서 대비 변경점 포함)
 
 - ~~A2A Gateway 구현~~ → WorldTask 스키마만 (§8.3)
@@ -694,7 +696,7 @@ MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 �
 | 2 | AI가 Query와 Command만으로 테스트 월드를 수정 | 실증 (Mock LLM) | `agent` CLI, Agent 테스트 4종 |
 | 3 | 잘못된 변경은 Validator가 차단하고 Transaction Rollback 가능 | 실증 | TX 테스트 5종 (Validation 실패 시 Commit 거절) |
 | 4 | Story Manager를 backend 수정 없이 Story Adapter로 연결 | 미착수 | Phase 4 — backend 합의 대기 |
-| 5 | Movement/Interaction Plugin을 Kernel 재컴파일 없이 설치·제거 | 미착수 | Plugin SDK 구현 필요 |
+| 5 | Movement/Interaction Plugin을 Kernel 재컴파일 없이 설치·제거 | **부분 실증 (Interaction)** | `plugins` CLI — `artifacts/plugins/`의 DLL을 런타임 발견·로드. Plugin 테스트 4종. Movement는 Core 잔류 (§14.1 주석) |
 | 6 | Command Log를 재생해 버그를 재현 | 실증 (Headless) | `verify-slice` — 직렬화 로그 Replay 해시 일치 |
 | 7 | 500개 이상의 활성 Entity를 목표 Tick에서 처리 | 실증 (Headless 1,000) | 벤치 K-1 (Unity 측 V-4 측정은 미완) |
 | 8 | World Agent가 Kernel 직접 참조 없이 MCP Tool만으로 수행 | 실증 | Agent Harness — Tool 14개 경유 |

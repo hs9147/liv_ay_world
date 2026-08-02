@@ -20,6 +20,17 @@ namespace LivAy.World.Kernel.Ecs
             return store;
         }
 
+        /// <summary>
+        /// 이미 등록돼 있으면 기존 스토어를 돌려준다. Plugin이 Staging·승격 런타임에
+        /// 재등록될 때 쓰인다 — 복제된 World는 Plugin Component를 이미 갖고 있다.
+        /// </summary>
+        public ComponentStore<T> RegisterIfAbsent<T>() where T : class, IComponent
+        {
+            if (_byType.TryGetValue(typeof(T), out var existing))
+                return (ComponentStore<T>)existing;
+            return Register<T>();
+        }
+
         /// <summary>WorldState.Clone이 복제 스토어를 등록할 때 사용.</summary>
         internal void AddExisting(IComponentStore store)
         {

@@ -62,7 +62,7 @@ namespace LivAy.World.Kernel.Transactions
     /// </summary>
     public sealed class WorldHost
     {
-        private readonly ValidationService _validation;
+        private ValidationService _validation;
         private int _txCounter;
 
         public KernelRuntime Live { get; private set; }
@@ -70,13 +70,23 @@ namespace LivAy.World.Kernel.Transactions
         public TransactionHandle? ActiveTx { get; private set; }
         public ChangeSet? LastChangeSet { get; private set; }
 
-        public WorldHost(KernelRuntime live)
+        private readonly Plugins.IWorldPlugin[] _plugins;
+
+        /// <summary>
+        /// Transaction Staging과 Commit 승격은 런타임을 재조립하므로, Host가 Plugin 목록을
+        /// 소유해 모든 런타임에 동일하게 적용한다. 그러지 않으면 Commit 후 Plugin의
+        /// System·Command·Validator가 조용히 사라진다.
+        /// </summary>
+        public WorldHost(KernelRuntime live, params Plugins.IWorldPlugin[] plugins)
         {
+            _plugins = plugins ?? Array.Empty<Plugins.IWorldPlugin>();
+            if (_plugins.Length > 0)
+                live.LoadPlugins(_plugins);
             Live = live;
-            _validation = new ValidationService();
-            _validation.Register(new WorldValidator());
+            _validation = live.Validation;
         }
 
+        /// <summary>Commit 게이트가 쓰는 검증기 집합 (Core + Plugin Validator).</summary>
         public ValidationService Validation => _validation;
 
         // ── View Contract (설계서 §9.1) — 단방향 푸시 ──
@@ -158,6 +168,8 @@ namespace LivAy.World.Kernel.Transactions
                     "staging clone 정합성 실패 — Component.Clone/Hash 구현 누락 의심 (D-05)");
 
             var staging = KernelBootstrap.CreateAround(stagingWorld, isStaging: true);
+            if (_plugins.Length > 0)
+                staging.LoadPlugins(_plugins);
             var tx = new TransactionHandle(
                 $"tx_{++_txCounter}",
                 staging,
@@ -172,7 +184,7 @@ namespace LivAy.World.Kernel.Transactions
                 return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxNotFound };
 
             // 1) Commit 전 최종 Validation (error 있으면 거절 — Tx는 유지, Harness가 rollback/replan 결정)
-            var report = _validation.Run(tx.Staging.World, ValidationScope.World);
+            var report = tx.Staging.Validation.Run(tx.Staging.World, ValidationScope.World);
             if (!report.Passed)
                 return new CommitResult
                 {
@@ -190,9 +202,12 @@ namespace LivAy.World.Kernel.Transactions
 
             // 3) 원자 교체 — Staging 런타임을 비스테이징으로 재조립, Command Log 이력 승계
             var promoted = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);
+            if (_plugins.Length > 0)
+                promoted.LoadPlugins(_plugins);
             promoted.Bus.ImportExecutedLog(Live.Bus.ExecutedLog);
             promoted.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
             Live = promoted;
+            _validation = promoted.Validation;
             ActiveTx = null;
             LastChangeSet = changes;
 

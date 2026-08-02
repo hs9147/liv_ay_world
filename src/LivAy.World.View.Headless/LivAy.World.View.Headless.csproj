@@ -12,6 +12,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\LivAy.World.Kernel\LivAy.World.Kernel.csproj" />
+    <!--
+      Plugin은 참조하지 않는다 — plugins/ 폴더의 DLL을 런타임에 발견해 로드하며,
+      이것이 "Kernel 재컴파일 없이 설치·제거"(성공 기준 5)의 실증이다.
+      빌드 순서만 보장하기 위해 ReferenceOutputAssembly=false로 연결한다.
+    -->
+    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.Interaction\LivAy.World.Plugin.Interaction.csproj"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

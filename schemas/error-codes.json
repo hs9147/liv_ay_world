@@ -110,7 +110,7 @@
       "code": "PLUGIN_PERMISSION_DENIED",
       "retryable": false,
       "replannable": false,
-      "implemented": false,
+      "implemented": true,
       "description": "Plugin Manifest 권한 밖 API 호출"
     },
     {
@@ -147,6 +147,69 @@
       "replannable": true,
       "implemented": true,
       "description": "Evaluator가 성공 기준 미충족 판정 — 변경 Rollback (설계서 §8.3)"
+    },
+    {
+      "code": "INTERACTION_OUT_OF_RANGE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "상호작용 대상이 반경 밖 — 접근 후 재시도 (interaction plugin)"
+    },
+    {
+      "code": "INTERACTION_ON_COOLDOWN",
+      "retryable": true,
+      "replannable": false,
+      "implemented": true,
+      "description": "대상이 쿨다운 중 — 대기 후 재시도 (interaction plugin)"
+    },
+    {
+      "code": "INTERACTION_UNREACHABLE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "차단 셀 위의 Interactable — Validator 경고 (interaction plugin)"
+    },
+    {
+      "code": "PLUGIN_DEPENDENCY_MISSING",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "의존 Plugin이 먼저 로드되지 않음"
+    },
+    {
+      "code": "PLUGIN_DUPLICATE",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "같은 id의 Plugin 중복 로드"
+    },
+    {
+      "code": "PLUGIN_MANIFEST_INVALID",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "Manifest 형식 오류 (id·supportedSpatialModes)"
+    },
+    {
+      "code": "PLUGIN_SPATIAL_MODE_UNSUPPORTED",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "World의 spatialMode를 지원하지 않는 Plugin"
+    },
+    {
+      "code": "PLUGIN_NAMESPACE_VIOLATION",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "Command·System id가 '{pluginId}.' 프리픽스를 위반"
+    },
+    {
+      "code": "PLUGIN_NO_DEFAULT_CTOR",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "IWorldPlugin 구현에 기본 생성자 없음"
     }
   ]
 }

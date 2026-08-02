@@ -13,6 +13,10 @@ dotnet build -c Release --nologo -v q
 echo "== unity view compile check (Unity API 스텁) =="
 dotnet build tools/unity-compile-check -c Release --nologo -v q
 
+echo "== plugins (DLL 드롭 설치) =="
+./build-plugins.sh > /dev/null
+dotnet run --project "$CLI" -c Release --no-build -- plugins
+
 echo "== tests =="
 dotnet run --project tests/LivAy.World.Kernel.Tests -c Release --no-build
 

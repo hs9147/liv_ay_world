@@ -112,16 +112,24 @@ namespace LivAy.World.Kernel.Commands
         public Func<CommandContext, object, (string Code, string Message)?> Validate { get; }
         public Action<CommandContext, object, CommandResult> Execute { get; }
 
+        /// <summary>
+        /// 이 Command가 요구하는 Plugin 권한. Plugin 등록 시 Manifest와 대조된다
+        /// (Core Command는 비어 있다).
+        /// </summary>
+        public IReadOnlyList<Plugins.PluginPermission> RequiredPermissions { get; }
+
         public CommandDescriptor(
             string type,
             Func<CommandContext, object, (string Code, string Message)?> validate,
             Action<CommandContext, object, CommandResult> execute,
-            bool isWrite = true)
+            bool isWrite = true,
+            IReadOnlyList<Plugins.PluginPermission>? requiredPermissions = null)
         {
             Type = type;
             IsWrite = isWrite;
             Validate = validate;
             Execute = execute;
+            RequiredPermissions = requiredPermissions ?? Array.Empty<Plugins.PluginPermission>();
         }
     }
 

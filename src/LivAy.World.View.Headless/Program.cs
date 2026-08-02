@@ -14,6 +14,7 @@ public static class Program
                 "run" => RunWorld(args),
                 "agent" => RunAgent(args),
                 "parity" => RunParity(args),
+                "plugins" => ListPlugins(args),
                 _ => Usage(),
             };
         }
@@ -64,6 +65,38 @@ public static class Program
             return 2;
         }
         return Agent.AgentRunner.Run(world, task, llm, schemas, trace);
+    }
+
+    /// <summary>plugins/ 폴더에서 발견·로드해 등록 결과를 보고한다 (성공 기준 5).</summary>
+    private static int ListPlugins(string[] args)
+    {
+        string dir = Path.Combine(FindRepoRoot(), "artifacts/plugins");
+        for (int i = 1; i < args.Length - 1; i++)
+            if (args[i] == "--dir") dir = args[i + 1];
+
+        var plugins = Plugins.PluginLoader.DiscoverFromDirectory(dir);
+        Console.WriteLine($"plugin dir: {dir}");
+        if (plugins.Count == 0)
+        {
+            Console.WriteLine("  (없음 — ./build-plugins.sh 로 빌드하세요)");
+            return 0;
+        }
+
+        var rt = LivAy.World.Kernel.Bootstrap.KernelBootstrap.Create(
+            new LivAy.World.Kernel.WorldModel.WorldMeta { WorldId = "plugin_probe", Seed = 1 });
+        rt.LoadPlugins(plugins.ToArray());
+
+        foreach (var m in rt.Plugins.Loaded)
+        {
+            Console.WriteLine($"  {m.Id,-16} v{m.Version}  modes={string.Join(",", m.SupportedSpatialModes)}" +
+                $"  perms={m.Permissions.Count}");
+            // Plugin이 선언한 Command가 실제로 Registry에 등록됐는지 확인.
+            // Headless는 Plugin을 컴파일 타임에 참조하지 않으므로 타입명이 아닌 문자열로 조회한다.
+            string probe = $"{m.Id}.interact";
+            if (rt.Registry.Resolve(probe) != null)
+                Console.WriteLine($"    command 등록 확인: {probe}");
+        }
+        return 0;
     }
 
     private static int RunBench(string[] args)

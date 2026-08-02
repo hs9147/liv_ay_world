@@ -1,0 +1,13 @@
+{
+  "id": "interaction",
+  "version": "0.1.0",
+  "runtimeVersion": "1.x",
+  "dependencies": [],
+  "supportedSpatialModes": ["grid2d", "grid3d"],
+  "components": ["Interactable"],
+  "systems": ["interaction.cooldown"],
+  "commands": ["interaction.interact"],
+  "events": ["interaction.TRIGGERED"],
+  "permissions": ["world.read", "world.write", "event.emit"],
+  "assemblyName": "LivAy.World.Plugin.Interaction"
+}

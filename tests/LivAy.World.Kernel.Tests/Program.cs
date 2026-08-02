@@ -37,6 +37,10 @@ public static class Program
         ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
         ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
         ("Parity: 시나리오 재현성·오류 검출", ParityScenarioStability),
+        ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
+        ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
+        ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
+        ("Plugin: plugin.json ↔ 코드 Manifest 일치 (D-08)", PluginManifestMatchesJson),
     };
 
     public static int Main()
@@ -850,6 +854,207 @@ public static class Program
         {
             True(e.Message.Contains("2행"), $"line number in error: {e.Message}");
         }
+    }
+
+    // ── Plugin SDK (성공 기준 5, 설계서 §6.3) ──
+
+    private static LivAy.World.Kernel.Bootstrap.KernelRuntime PluginRuntime()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        rt.LoadPlugins(new LivAy.World.Plugin.Interaction.InteractionPlugin());
+        return rt;
+    }
+
+    private static void PluginInstall()
+    {
+        var rt = PluginRuntime();
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-plugin");
+
+        // Component·Command·Validator·System이 모두 등록됐다
+        True(rt.World.Components.HasSchema("Interactable"), "component 등록");
+        True(rt.Registry.Resolve("interaction.interact") != null, "command 등록");
+        Eq(1, rt.Plugins.Loaded.Count, "manifest 기록");
+
+        // 액터와 상호작용 대상 배치 (거리 1)
+        var actor = rt.Bus.Execute(SpawnAt(scope, "pa", 4, 4), scope).CreatedEntities[0];
+        var target = rt.Bus.Execute(SpawnAt(scope, "pt", 5, 4), scope).CreatedEntities[0];
+        rt.World.Components.Store<LivAy.World.Plugin.Interaction.Interactable>()
+            .Set(target, new LivAy.World.Plugin.Interaction.Interactable
+            {
+                InteractionId = "door", Radius = 1, CooldownTicks = 3,
+            });
+
+        CommandResult Interact() => rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "i1",
+            Type = "interaction.interact",
+            Source = scope.Actor,
+            Payload = new LivAy.World.Plugin.Interaction.InteractPayload
+            {
+                Actor = actor, Target = target,
+            },
+        }, scope);
+
+        Eq(CommandStatus.Success, Interact().Status, "상호작용 성공");
+        Eq("INTERACTION_ON_COOLDOWN", Interact().ErrorCode, "쿨다운 중 거절");
+
+        // Plugin System이 쿨다운을 감소시킨다 (Core System 이후 실행)
+        rt.Simulator.RunTicks(3);
+        Eq(CommandStatus.Success, Interact().Status, "쿨다운 경과 후 재상호작용");
+
+        // 거리 초과
+        var far = rt.Bus.Execute(SpawnAt(scope, "pf", 20, 20), scope).CreatedEntities[0];
+        var result = rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "i2", Type = "interaction.interact", Source = scope.Actor,
+            Payload = new LivAy.World.Plugin.Interaction.InteractPayload
+            {
+                Actor = far, Target = target,
+            },
+        }, scope);
+        Eq("INTERACTION_OUT_OF_RANGE", result.ErrorCode, "거리 초과 거절");
+
+        // Plugin Validator가 Core Validation에 참여한다
+        rt.World.Components.Store<GridPosition>().Get(target).Value = new GridPos(10, 8); // 차단 셀
+        var report = rt.Validation.Run(rt.World,
+            LivAy.World.Kernel.Validation.ValidationScope.World);
+        True(report.Issues.Exists(i => i.ValidatorId == "interaction.placement"),
+            "plugin validator 참여");
+    }
+
+    private static CommandEnvelope SpawnAt(ExecScope scope, string id, int x, int y) => new()
+    {
+        CommandId = id,
+        Type = CoreCommands.SpawnEntity,
+        Source = scope.Actor,
+        Payload = new SpawnEntityPayload { RegionId = "main", Pos = new GridPos(x, y) },
+    };
+
+    private sealed class BadPlugin : LivAy.World.Kernel.Plugins.IWorldPlugin
+    {
+        public LivAy.World.Kernel.Plugins.PluginManifest Manifest { get; }
+        private readonly Action<LivAy.World.Kernel.Plugins.IPluginRegistrar> _register;
+
+        public BadPlugin(LivAy.World.Kernel.Plugins.PluginManifest manifest,
+            Action<LivAy.World.Kernel.Plugins.IPluginRegistrar> register)
+        {
+            Manifest = manifest;
+            _register = register;
+        }
+
+        public void Register(LivAy.World.Kernel.Plugins.IPluginRegistrar r) => _register(r);
+    }
+
+    private static void PluginManifestGates()
+    {
+        string Load(LivAy.World.Kernel.Plugins.PluginManifest manifest,
+            Action<LivAy.World.Kernel.Plugins.IPluginRegistrar>? register = null)
+        {
+            var rt = VerifySlice.CreateSliceRuntime();
+            try
+            {
+                rt.LoadPlugins(new BadPlugin(manifest, register ?? (_ => { })));
+                return "(no error)";
+            }
+            catch (LivAy.World.Kernel.Plugins.PluginLoadError e)
+            {
+                return e.Code;
+            }
+        }
+
+        var grid2d = LivAy.World.Kernel.WorldModel.SpatialMode.Grid2D;
+        var grid3d = LivAy.World.Kernel.WorldModel.SpatialMode.Grid3D;
+
+        // 3D 전용 Plugin을 grid2d 월드에 설치 → 차단
+        Eq("PLUGIN_SPATIAL_MODE_UNSUPPORTED", Load(new LivAy.World.Kernel.Plugins.PluginManifest
+        {
+            Id = "only3d", SupportedSpatialModes = { grid3d },
+        }), "차원 비호환 차단");
+
+        // 네트워크 권한 요청 → 차단 (D-10)
+        Eq("PLUGIN_PERMISSION_DENIED", Load(new LivAy.World.Kernel.Plugins.PluginManifest
+        {
+            Id = "netty", SupportedSpatialModes = { grid2d },
+            Permissions = { LivAy.World.Kernel.Plugins.PluginPermission.ExternalNetwork },
+        }), "external.network 차단");
+
+        // id 형식 위반
+        Eq("PLUGIN_MANIFEST_INVALID", Load(new LivAy.World.Kernel.Plugins.PluginManifest
+        {
+            Id = "Bad-Id", SupportedSpatialModes = { grid2d },
+        }), "id 형식 검증");
+
+        // 프리픽스 없는 Command 등록 → 차단
+        Eq("PLUGIN_NAMESPACE_VIOLATION", Load(new LivAy.World.Kernel.Plugins.PluginManifest
+        {
+            Id = "sneaky", SupportedSpatialModes = { grid2d },
+            Permissions = { LivAy.World.Kernel.Plugins.PluginPermission.WorldWrite },
+        }, r => r.AddCommand(new CommandDescriptor("spawn_entity", (_, _) => null, (_, _, _) => { }))),
+            "네임스페이스 위반 차단");
+
+        // 권한 없이 Component 등록 → 차단
+        Eq("PLUGIN_PERMISSION_DENIED", Load(new LivAy.World.Kernel.Plugins.PluginManifest
+        {
+            Id = "nowrite", SupportedSpatialModes = { grid2d },
+        }, r => r.AddComponent<LivAy.World.Plugin.Interaction.Interactable>()),
+            "권한 없는 등록 차단");
+    }
+
+    private static void PluginSurvivesCommit()
+    {
+        // Staging·승격 런타임이 재조립되어도 Plugin 등록이 유지되어야 한다
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(
+            VerifySlice.CreateSliceRuntime(),
+            new LivAy.World.Plugin.Interaction.InteractionPlugin());
+        var agent = AgentScope();
+
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+        True(tx.Staging.Registry.Resolve("interaction.interact") != null,
+            "staging에 plugin command 존재");
+        True(tx.Staging.World.Components.HasSchema("Interactable"),
+            "staging에 plugin component 존재");
+
+        var spawn = tx.Staging.Bus.Execute(SpawnCmd("ps", 6, 6), agent);
+        tx.Staging.World.Components.Store<LivAy.World.Plugin.Interaction.Interactable>()
+            .Set(spawn.CreatedEntities[0],
+                new LivAy.World.Plugin.Interaction.Interactable { InteractionId = "chest" });
+
+        var commit = host.Commit(tx);
+        True(commit.Committed, $"commit: {commit.ErrorCode}");
+
+        True(host.Live.Registry.Resolve("interaction.interact") != null,
+            "승격 후 plugin command 유지");
+        True(host.Live.World.Components.Store<LivAy.World.Plugin.Interaction.Interactable>()
+            .Has(spawn.CreatedEntities[0]), "승격 후 plugin component 데이터 유지");
+        Eq(1, host.Live.Plugins.Loaded.Count, "승격 후 manifest 유지");
+    }
+
+    /// <summary>D-08: plugin.json이 정본, 코드 Manifest가 이를 따른다.</summary>
+    private static void PluginManifestMatchesJson()
+    {
+        string path = Path.Combine(FindRepoRoot(),
+            "plugins/LivAy.World.Plugin.Interaction/plugin.json");
+        var json = (System.Text.Json.Nodes.JsonObject)
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+        var code = new LivAy.World.Plugin.Interaction.InteractionPlugin().Manifest;
+
+        Eq((string)json["id"]!, code.Id, "id");
+        Eq((string)json["version"]!, code.Version, "version");
+        Eq((string)json["runtimeVersion"]!, code.RuntimeVersion, "runtimeVersion");
+
+        var jsonModes = ((System.Text.Json.Nodes.JsonArray)json["supportedSpatialModes"]!)
+            .Select(n => (string)n!).ToHashSet();
+        var codeModes = code.SupportedSpatialModes
+            .Select(m => m.ToString().ToLowerInvariant()).ToHashSet();
+        True(jsonModes.SetEquals(codeModes),
+            $"spatialModes: json[{string.Join(",", jsonModes)}] vs code[{string.Join(",", codeModes)}]");
+
+        var jsonPerms = ((System.Text.Json.Nodes.JsonArray)json["permissions"]!)
+            .Select(n => ((string)n!).Replace(".", "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var codePerms = code.Permissions.Select(p => p.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        True(jsonPerms.SetEquals(codePerms),
+            $"permissions: json[{string.Join(",", jsonPerms)}] vs code[{string.Join(",", codePerms)}]");
     }
 
     private static int CountBlocked(byte[] collision)

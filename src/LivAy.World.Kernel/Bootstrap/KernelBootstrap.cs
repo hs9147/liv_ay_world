@@ -15,15 +15,31 @@ namespace LivAy.World.Kernel.Bootstrap
         public CommandRegistry Registry { get; }
         public CommandBus Bus { get; }
         public Simulator Simulator { get; }
+        public Validation.ValidationService Validation { get; }
+        public Plugins.PluginManager Plugins { get; }
 
         internal KernelRuntime(WorldState world, EventBus events,
-            CommandRegistry registry, CommandBus bus, Simulator simulator)
+            CommandRegistry registry, CommandBus bus, Simulator simulator,
+            Validation.ValidationService validation, Plugins.PluginManager plugins)
         {
             World = world;
             Events = events;
             Registry = registry;
             Bus = bus;
             Simulator = simulator;
+            Validation = validation;
+            Plugins = plugins;
+        }
+
+        /// <summary>
+        /// Plugin 설치. Kernel 재컴파일 없이 Component·System·Command·Validator를
+        /// 추가한다 (성공 기준 5). System은 PluginSystems 구간(Core 이후)에 붙는다.
+        /// </summary>
+        public void LoadPlugins(params Plugins.IWorldPlugin[] plugins)
+        {
+            var host = new Plugins.PluginHost(World, Registry, Validation,
+                system => Simulator.AddSystem(system));
+            Plugins.LoadAll(plugins, host);
         }
     }
 
@@ -53,7 +69,10 @@ namespace LivAy.World.Kernel.Bootstrap
             var bus = new CommandBus(registry, world, events, isStaging);
             var simulator = new Simulator(world, bus, events);
             simulator.AddSystem(new MovementSystem());
-            return new KernelRuntime(world, events, registry, bus, simulator);
+            var validation = new Validation.ValidationService();
+            validation.Register(new Validation.WorldValidator());
+            return new KernelRuntime(world, events, registry, bus, simulator,
+                validation, new Plugins.PluginManager());
         }
 
         public static void RegisterCoreComponents(ComponentStores stores)
