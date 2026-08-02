@@ -10,6 +10,8 @@
 | [아키텍처 설계서 v1.0](docs/liv_ay_world_아키텍처설계서_v1.0.md) | 기술 설계 정본 (D-01~D-13) |
 | [성능 가이드라인 v1.0](docs/성능가이드라인_v1.0.md) | 성능 예산·CI 게이트·코딩 규칙 (지속 관리) |
 | [엔진 전략 비교 보고](docs/엔진전략_비교보고_Unity전용_vs_Unreal병행_v1.0.md) | D-13 결정 근거 |
+| [Unity 로컬 실행](docs/unity-local-setup.md) | Unity View 설치·조작·검증 절차 |
+| [Unity MCP 설치](docs/unity-mcp-setup.md) | AI가 Unity Editor를 조작하게 하는 선택적 도구 |
 
 ## 빌드·실행
 

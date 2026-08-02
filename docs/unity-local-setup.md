@@ -2,6 +2,7 @@
 
 > 대상: Unity **6000.3.20f1** (macOS Apple Silicon LTS)
 > 관련: 설계서 §9.1~9.2 (View Contract·Unity View), D-13 (엔진 전략), 성능가이드라인 §1.2 (V-1~V-5)
+> 선택: `unity-mcp-setup.md` — AI가 Unity Editor를 직접 조작하게 해 아래 확인 작업을 줄인다
 
 이 저장소는 커널·Headless를 컨테이너에서 개발하고, Unity View는 **로컬 머신에서 실행·확인**하는 분업 구조다. 커널 소스를 Unity 프로젝트에 복제하지 않고 **빌드된 DLL만 전달**한다 (설계서 §1.3).
 
