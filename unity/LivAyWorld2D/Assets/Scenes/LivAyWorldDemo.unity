@@ -305,6 +305,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 59271ef6119a6489d8771c81f2518548, type: 3}
   m_Name: 
   m_EditorClassIdentifier: LivAyWorld.View::LivAy.World.View.Unity2D.WorldViewRoot
+  WorldSpecPath: village-guard.world.json
   Width: 24
   Height: 24
   Seed: 1234
