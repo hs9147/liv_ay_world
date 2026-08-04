@@ -1,3 +1,7 @@
+// Unity 컴파일은 nullable을 켜지 않는다. 이 파일은 테스트 프로젝트(nullable 켜짐)에도
+// 링크되므로 실제 컴파일 조건을 명시해 경고 차이를 없앤다.
+#nullable disable
+
 using System.IO;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Math;

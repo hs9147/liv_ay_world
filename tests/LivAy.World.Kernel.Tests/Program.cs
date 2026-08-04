@@ -38,6 +38,7 @@ public static class Program
         ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
         ("Parity: 시나리오 재현성·오류 검출", ParityScenarioStability),
         ("WorldSpec: 구성 결정론·오류 검출", WorldSpecBuildDeterminism),
+        ("WorldSpec: Headless↔Unity 파서 일치", WorldSpecParserParity),
         ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
@@ -933,6 +934,60 @@ public static class Program
         }
         catch (ArgumentException)
         {
+        }
+    }
+
+    /// <summary>
+    /// 같은 WorldSpec JSON이 Headless(System.Text.Json)와 Unity(Newtonsoft)에서
+    /// 같은 월드가 되는지 확인한다. 조립 코드는 Kernel 하나뿐이므로 남은 위험은
+    /// <b>파싱 단계의 해석 차이</b>다 — 스키마가 seed를 정수와 문자열 둘 다 허용하는
+    /// 만큼 실재하는 위험이며, 어긋나면 성공 기준 1이 조용히 깨진다.
+    ///
+    /// Unity 파서는 UnityEngine에 의존하지 않아 소스 링크만으로 여기서 실행된다.
+    /// </summary>
+    private static void WorldSpecParserParity()
+    {
+        string fixture = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/agent/village-guard.world.json"));
+
+        // ExpectedSeed는 "양쪽이 똑같이 틀려도 통과"를 막는다 — 동등성만으로는 부족하다.
+        var cases = new (string Name, string Json, ulong ExpectedSeed)[]
+        {
+            ("픽스처", fixture, 1234UL),
+            ("seed 정수",
+             "{\"worldId\":\"w\",\"seed\":1234,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]}", 1234UL),
+            ("seed 문자열 (스키마 허용)",
+             "{\"worldId\":\"w\",\"seed\":\"1234\",\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]}", 1234UL),
+            ("seed ulong 상한 — double 경유 시 정밀도가 깨진다",
+             "{\"worldId\":\"w\",\"seed\":\"18446744073709551615\"," +
+             "\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]}", ulong.MaxValue),
+            ("blocked 생략",
+             "{\"worldId\":\"w\",\"seed\":1,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]}", 1UL),
+            ("spatialMode 생략",
+             "{\"worldId\":\"w\",\"seed\":1,\"regions\":[{\"id\":\"r\",\"width\":4,\"height\":4," +
+             "\"blocked\":[[0,0],[3,3]]}]}", 1UL),
+            ("globals·다중 region",
+             "{\"worldId\":\"w\",\"seed\":9,\"spatialMode\":\"grid2d\"," +
+             "\"regions\":[{\"id\":\"b\",\"width\":4,\"height\":4},{\"id\":\"a\",\"width\":6,\"height\":6}]," +
+             "\"globals\":{\"story.flag.intro\":\"true\",\"story.progress.ch1\":\"3\"}}", 9UL),
+        };
+
+        foreach (var (name, json, expectedSeed) in cases)
+        {
+            var headless = WorldSpecLoader.Parse(json);
+            var unity = LivAy.World.View.Unity2D.WorldSpecLoader.Parse(json);
+
+            Eq(expectedSeed, headless.Seed, $"[{name}] headless seed 절대값");
+            Eq(expectedSeed, unity.Seed, $"[{name}] unity seed 절대값");
+            Eq(headless.WorldId, unity.WorldId, $"[{name}] worldId");
+            Eq(headless.Mode, unity.Mode, $"[{name}] spatialMode");
+            Eq(headless.Regions.Count, unity.Regions.Count, $"[{name}] region count");
+            Eq(headless.Globals.Count, unity.Globals.Count, $"[{name}] globals count");
+
+            // 최종 판정은 State Hash — 어떤 필드가 어긋나든 여기서 드러난다
+            Eq(headless.Build().World.ComputeStateHash(),
+               unity.Build().World.ComputeStateHash(),
+               $"[{name}] state hash");
         }
     }
 

@@ -6,7 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>LivAy.World.Kernel.Tests</RootNamespace>
-    <!-- NuGet 비의존 자체 하네스 (오프라인 CI 대응). xunit 전환은 피드 접근 확보 후. -->
+    <!--
+      자체 하네스 (테스트 프레임워크 비의존). xunit 전환은 필요해질 때.
+      단, Newtonsoft는 예외다 — Unity View 파서를 실물로 돌려야 대조가 성립한다(아래).
+      따라서 CI는 더 이상 완전 오프라인이 아니다.
+    -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +19,18 @@
     <!-- 테스트는 Plugin 동작을 직접 검증하므로 참조한다 (Headless 본체는 참조하지 않는다) -->
     <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.Interaction\LivAy.World.Plugin.Interaction.csproj" />
     <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.StoryAdapter\LivAy.World.Plugin.StoryAdapter.csproj" />
+  </ItemGroup>
+
+  <!--
+    Unity View의 WorldSpec 파서를 Unity 없이 실행해 Headless 파서와 대조한다.
+    두 파서는 라이브러리가 다르므로(System.Text.Json vs Newtonsoft) 해석 차이가
+    성공 기준 1을 깰 수 있다 — 스텁이 아니라 실물 Newtonsoft여야 의미가 있다.
+    이 파일은 UnityEngine에 의존하지 않아 링크만으로 컴파일된다.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\WorldSpecLoader.cs"
+             Link="UnityWorldSpecLoader.cs" />
   </ItemGroup>
 
 </Project>
