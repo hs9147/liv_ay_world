@@ -69,6 +69,7 @@ namespace LivAy.World.Kernel.Bootstrap
             var bus = new CommandBus(registry, world, events, isStaging);
             var simulator = new Simulator(world, bus, events);
             simulator.AddSystem(new MovementSystem());
+            simulator.AddSystem(new LifetimeSystem());
             var validation = new Validation.ValidationService();
             validation.Register(new Validation.WorldValidator());
             validation.Register(new Validation.NavigationValidator());

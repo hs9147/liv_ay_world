@@ -39,6 +39,7 @@ public static class Program
         ("Parity: 시나리오 재현성·오류 검출", ParityScenarioStability),
         ("WorldSpec: 구성 결정론·오류 검출", WorldSpecBuildDeterminism),
         ("WorldSpec: Headless↔Unity 파서 일치", WorldSpecParserParity),
+        ("Lifetime: 만료 제거·순서·결정론", LifetimeExpiry),
         ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
@@ -935,6 +936,64 @@ public static class Program
         catch (ArgumentException)
         {
         }
+    }
+
+    /// <summary>
+    /// LifetimeSystem: 남은 수명이 0이 된 Entity를 제거한다.
+    ///
+    /// Command는 Tick 시작에 실행되고 System은 그 뒤에 도므로, spawn과 같은 Tick부터
+    /// 수명을 센다 — 즉 <c>RemainingTicks = N</c>은 "이 Entity가 살아 있을 Tick 수 N"이다.
+    /// 이 경계를 테스트가 고정한다.
+    /// </summary>
+    private static void LifetimeExpiry()
+    {
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+
+        EntityId Spawn(Bootstrap.KernelRuntime rt, string id, int x, int? life)
+        {
+            var payload = new SpawnEntityPayload { RegionId = "main", Pos = new GridPos(x, 0) };
+            if (life.HasValue)
+                payload.Components.Add(new Lifetime { RemainingTicks = life.Value });
+            rt.Simulator.Submit(new CommandEnvelope
+            {
+                CommandId = id, Type = CoreCommands.SpawnEntity,
+                Source = scope.Actor, Payload = payload,
+            }, scope);
+            return default;   // 실제 EntityId는 RunTick 후 LastTickResults에서 얻는다
+        }
+
+        ulong RunOnce()
+        {
+            var rt = VerifySlice.CreateSliceRuntime();
+            Spawn(rt, "a", 0, 3);      // 3틱 생존
+            Spawn(rt, "b", 1, 1);      // 이번 틱에 만료
+            Spawn(rt, "c", 2, null);   // 대조군 — Lifetime 없음
+            Spawn(rt, "d", 3, 0);      // 0으로 spawn — 감소 없이 즉시 만료 (언더플로 금지)
+            rt.Simulator.RunTick();
+
+            // b·d는 이번 Tick에 사라지고 a·c만 남는다
+            Eq(2, rt.World.Entities.AliveCount, "tick 1 alive");
+
+            // 동시 만료 시 Event는 EntityId 오름차순
+            var destroyed = rt.World.Events.All()
+                .Where(e => e.Type == LivAy.World.Kernel.Events.CoreEvents.EntityDestroyed && e.Tick == 1)
+                .Select(e => e.Source!.Value.Index).ToList();
+            Eq(2, destroyed.Count, "tick 1 destroyed events");
+            True(destroyed[0] < destroyed[1], $"destroy order ascending: {string.Join(",", destroyed)}");
+
+            rt.Simulator.RunTick();                      // a: 2 → 1
+            Eq(2, rt.World.Entities.AliveCount, "tick 2 alive");
+            rt.Simulator.RunTick();                      // a: 1 → 0, 제거
+            Eq(1, rt.World.Entities.AliveCount, "tick 3 alive — c만 남는다");
+
+            // Lifetime 없는 Entity는 영향받지 않는다
+            rt.Simulator.RunTicks(10);
+            Eq(1, rt.World.Entities.AliveCount, "no-Lifetime entity survives");
+
+            return rt.World.ComputeStateHash();
+        }
+
+        Eq(RunOnce(), RunOnce(), "same input same hash");
     }
 
     /// <summary>

@@ -248,9 +248,12 @@ Entity는 식별자만 가진다. Component는 상태 데이터만 보유한다.
 System은 특정 Component 조합을 가진 Entity를 처리하며, 실행 순서는 명시적으로 고정한다:
 
 ```text
-1. InputSystem  2. CommandSystem  3. MovementSystem  4. CollisionSystem
-5. PluginSystems  6. EventDispatchSystem  7. ValidationSystem  8. SnapshotSystem
+1. InputSystem  2. CommandSystem  3. MovementSystem  4. LifetimeSystem
+5. CollisionSystem  6. PluginSystems  7. EventDispatchSystem
+8. ValidationSystem  9. SnapshotSystem
 ```
+
+> **LifetimeSystem 위치 (2026-08-04 확정)**: Movement 다음, Plugin 이전이다. Movement 뒤에 두면 마지막 Tick에 이동을 마친 뒤 사라지므로 "이동했는데 없어진" 대신 "이동하고 없어진"이 된다. Plugin 이전인 이유는 Core Entity의 생사를 Plugin이 관찰하기 전에 확정하기 위해서다. 동시 만료 시 제거·Event 순서는 EntityId 오름차순으로 고정한다 (결정론).
 
 ## 5.3 차원 독립 공간 모델
 

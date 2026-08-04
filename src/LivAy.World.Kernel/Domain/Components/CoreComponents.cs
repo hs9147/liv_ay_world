@@ -117,7 +117,7 @@ namespace LivAy.World.Kernel.Domain.Components
         public IComponent Clone() => new Tags { Values = new List<string>(Values) };
     }
 
-    /// <summary>임시 객체 수명(Tick). 0 도달 시 LifetimeSystem이 제거한다(후속 구현).</summary>
+    /// <summary>임시 객체 수명(Tick). 0 도달 시 LifetimeSystem이 제거한다.</summary>
     [ComponentSchema("Lifetime", 1)]
     public sealed class Lifetime : IComponent
     {
