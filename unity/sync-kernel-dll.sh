@@ -26,4 +26,10 @@ mkdir -p "$FIXTURES"
 cp tests/LivAy.World.Fixtures/parity/basic.parity.txt "$FIXTURES/"
 echo "복사 완료: $FIXTURES/basic.parity.txt"
 
+# WorldSpec은 런타임에 읽으므로 StreamingAssets에 둔다 (WorldViewRoot.WorldSpecPath).
+STREAMING="unity/LivAyWorld2D/Assets/StreamingAssets"
+mkdir -p "$STREAMING"
+cp tests/LivAy.World.Fixtures/agent/village-guard.world.json "$STREAMING/"
+echo "복사 완료: $STREAMING/village-guard.world.json"
+
 echo "Unity 에디터가 열려 있다면 자동으로 재임포트됩니다."

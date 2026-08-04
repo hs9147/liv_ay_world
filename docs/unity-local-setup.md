@@ -38,6 +38,20 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly
 # 4) Play 버튼
 ```
 
+> 최초 실행 시 Package Manager가 `manifest.json`의 의존성(Newtonsoft JSON, Unity MCP)을 내려받는다. 설치가 끝나기 전에는 컴파일 오류가 보일 수 있으니 기다린다.
+
+## 1.1 WorldSpec 파일로 월드 열기
+
+기본은 코드로 만든 데모 월드다. 작성된 WorldSpec을 대신 열려면 씬의 **WorldViewRoot → World → WorldSpec Path**에 경로를 넣는다. 상대 경로는 `Assets/StreamingAssets` 기준이다.
+
+```
+WorldSpecPath = village-guard.world.json
+```
+
+이 파일은 `sync-kernel-dll.sh`가 `tests/LivAy.World.Fixtures/agent/`에서 복사한다 — Headless CLI(`agent --world`)가 쓰는 것과 같은 파일이다.
+
+JSON 파싱만 Unity가 Newtonsoft로 하고, **Spec에서 월드를 조립하는 코드는 Kernel의 `WorldSpec.Build()` 하나**다 (설계서 D-09). Headless와 Unity가 같은 Spec에서 같은 State Hash를 얻는 근거가 여기에 있다.
+
 ## 2. 조작
 
 | 입력 | 동작 |
@@ -129,7 +143,7 @@ git add bench/baseline.json && git commit -m "chore: 성능 baseline 기록 (mac
 ## 6. 알려진 제약 (MVP 범위)
 
 - **아트 자산 없음**: 스프라이트는 런타임에 절차적으로 생성한 색상 사각형이다. 논리 Asset ID(`VisualRef`)는 계약에 실려 오지만 실제 Asset Profile 해석(Addressables 연동)은 후속 구현이다.
-- **데모 월드는 코드 생성**: `WorldViewRoot.BuildDemoHost()`가 십자벽 월드를 만든다. WorldSpec JSON 로딩은 Headless CLI가 담당하며, Unity 측 로더는 Headless↔Unity State Hash 대조 단계에서 추가한다.
+- **엔티티는 Spec에 없다**: WorldSpec은 지형(Region·차단 셀·globals)만 담는 계약이다. 따라서 Spec으로 연 월드는 엔티티가 0이며, 엔티티는 Command로 들어온다. 캐릭터가 있는 화면을 보려면 `WorldSpecPath`를 비워 데모 월드(`BuildDemoHost()`의 십자벽 + 엔티티 3개)를 쓴다.
 - **입력은 레거시 Input Manager 사용**: 동작하지 않으면 Edit → Project Settings → Player → Active Input Handling을 `Both`로 설정한다.
 - **Unity 물리 미사용**: 충돌 판정은 전부 커널의 Grid 판정이다 (ADR-002). Tilemap에 Collider를 붙이지 않는다.
 

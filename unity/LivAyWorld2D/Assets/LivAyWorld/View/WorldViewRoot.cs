@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Domain.Components;
@@ -20,6 +21,9 @@ namespace LivAy.World.View.Unity2D
     public sealed class WorldViewRoot : MonoBehaviour, IViewProjection
     {
         [Header("World")]
+        [Tooltip("WorldSpec JSON 경로. 비우면 아래 값으로 데모 월드를 생성한다.\n" +
+                 "상대 경로는 StreamingAssets 기준")]
+        public string WorldSpecPath = "";
         [Tooltip("데모 월드 크기 (타일)")]
         public int Width = 24;
         public int Height = 24;
@@ -56,8 +60,27 @@ namespace LivAy.World.View.Unity2D
             if (GroundTilemap != null && BlockedTilemap != null)
                 _tilemap = new TilemapSync(GroundTilemap, BlockedTilemap);
 
-            Host = BuildDemoHost();
+            Host = string.IsNullOrEmpty(WorldSpecPath) ? BuildDemoHost() : BuildSpecHost();
             Host.AttachView(this);   // Attach 시 전량 1회 푸시
+        }
+
+        /// <summary>
+        /// WorldSpec 파일로 월드를 만든다. Spec은 지형만 담으므로 엔티티는 없다 —
+        /// 엔티티는 Command로 들어온다 (기획서 §2.1: 데이터가 원본).
+        /// </summary>
+        private WorldHost BuildSpecHost()
+        {
+            string path = Path.IsPathRooted(WorldSpecPath)
+                ? WorldSpecPath
+                : Path.Combine(Application.streamingAssetsPath, WorldSpecPath);
+
+            var runtime = WorldSpecLoader.Load(path);
+            foreach (var regionId in runtime.World.Regions.Keys)
+            {
+                CurrentRegionId = regionId;   // SortedDictionary — 첫 Region이 결정적으로 정해진다
+                break;
+            }
+            return new WorldHost(runtime);
         }
 
         private void OnDestroy() => Host?.DetachView();

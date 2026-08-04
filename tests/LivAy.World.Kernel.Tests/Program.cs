@@ -37,6 +37,7 @@ public static class Program
         ("Agent: Plan 스키마 위반 → Rejected", AgentInvalidPlan),
         ("View: 단방향 푸시 — 로드·Tick·ChangeSet·모드", ViewContractPush),
         ("Parity: 시나리오 재현성·오류 검출", ParityScenarioStability),
+        ("WorldSpec: 구성 결정론·오류 검출", WorldSpecBuildDeterminism),
         ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
@@ -863,6 +864,85 @@ public static class Program
         {
             True(e.Message.Contains("2행"), $"line number in error: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// WorldSpec → 월드 구성이 Kernel 한 곳에만 있으므로(Headless·Unity 공용),
+    /// "같은 Spec이면 같은 State Hash"가 성립하는지와 잘못된 Spec이 어디가 틀렸는지
+    /// 알려주며 거절되는지를 확인한다.
+    /// </summary>
+    private static void WorldSpecBuildDeterminism()
+    {
+        string json = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/agent/village-guard.world.json"));
+
+        var a = WorldSpecLoader.Parse(json).Build();
+        var b = WorldSpecLoader.Parse(json).Build();
+        Eq(a.World.ComputeStateHash(), b.World.ComputeStateHash(), "same spec → same hash");
+
+        var region = a.World.Regions["main"];
+        True(region.IsBlocked(new GridPos(8, 8)), "blocked cell applied");
+        True(!region.IsBlocked(new GridPos(0, 0)), "unblocked cell untouched");
+
+        // Region 선언 순서는 결과에 섞이지 않는다 (WorldState.Regions가 SortedDictionary)
+        var forward = TwoRegionSpec("alpha", "beta").Build().World.ComputeStateHash();
+        var reversed = TwoRegionSpec("beta", "alpha").Build().World.ComputeStateHash();
+        Eq(forward, reversed, "region declaration order must not affect hash");
+
+        // globals 전달
+        var withGlobals = WorldSpecLoader.Parse(
+            "{\"worldId\":\"g\",\"seed\":1,\"regions\":[{\"id\":\"r\",\"width\":4,\"height\":4}]," +
+            "\"globals\":{\"story.flag.intro\":\"true\"}}").Build();
+        Eq("true", withGlobals.World.Globals["story.flag.intro"], "globals carried into world");
+
+        // 범위 밖 blocked 좌표는 어느 region인지와 함께 거절된다
+        var bad = new WorldSpec { WorldId = "w", Seed = 1 };
+        bad.Regions.Add(new RegionSpec
+        {
+            Id = "small", Width = 4, Height = 4,
+            Blocked = { new GridPos(9, 0) },
+        });
+        try
+        {
+            bad.Build();
+            throw new Exception("out-of-range blocked must throw");
+        }
+        catch (ArgumentException e)
+        {
+            True(e.Message.Contains("small") && e.Message.Contains("9"),
+                $"error names region and coordinate: {e.Message}");
+        }
+
+        // region id 중복
+        var dup = TwoRegionSpec("same", "same");
+        try
+        {
+            dup.Build();
+            throw new Exception("duplicate region id must throw");
+        }
+        catch (ArgumentException e)
+        {
+            True(e.Message.Contains("중복"), $"duplicate reported: {e.Message}");
+        }
+
+        // region 0개
+        try
+        {
+            new WorldSpec { WorldId = "empty", Seed = 1 }.Build();
+            throw new Exception("empty regions must throw");
+        }
+        catch (ArgumentException)
+        {
+        }
+    }
+
+    /// <summary>크기를 id에서 파생시켜, 순서를 뒤집어도 (id, 크기) 짝이 유지되게 한다.</summary>
+    private static WorldSpec TwoRegionSpec(params string[] ids)
+    {
+        var spec = new WorldSpec { WorldId = "two", Seed = 7 };
+        foreach (var id in ids)
+            spec.Regions.Add(new RegionSpec { Id = id, Width = 4 + id.Length, Height = 4 });
+        return spec;
     }
 
     // ── Plugin SDK (성공 기준 5, 설계서 §6.3) ──

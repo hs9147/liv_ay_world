@@ -173,6 +173,7 @@ namespace UnityEngine
     {
         public static string unityVersion => string.Empty;
         public static RuntimePlatform platform => RuntimePlatform.OSXEditor;
+        public static string streamingAssetsPath => string.Empty;
     }
 
     public class GUIStyle

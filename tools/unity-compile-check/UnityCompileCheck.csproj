@@ -19,10 +19,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\**\*.cs"
-             LinkBase="View" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Editor\**\*.cs"
-             LinkBase="Editor" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\**\*.cs" LinkBase="View" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Editor\**\*.cs" LinkBase="Editor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
 </Project>

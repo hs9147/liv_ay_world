@@ -1,0 +1,60 @@
+using System.IO;
+using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.WorldModel;
+using Newtonsoft.Json.Linq;
+
+namespace LivAy.World.View.Unity2D
+{
+    /// <summary>
+    /// WorldSpec JSON → <see cref="WorldSpec"/> DTO (schemas/world-spec.schema.json).
+    ///
+    /// Headless의 동명 로더와 짝을 이룬다. 파싱 라이브러리만 다르고(Newtonsoft vs
+    /// System.Text.Json — D-09) <b>월드 구성은 양쪽 모두 Kernel의
+    /// <see cref="WorldSpec.Build"/>를 호출한다.</b> 결정론에 영향을 주는 코드가
+    /// 한 곳에만 있어야 "같은 Spec이면 같은 State Hash"가 성립한다 (성공 기준 1).
+    /// </summary>
+    public static class WorldSpecLoader
+    {
+        public static KernelRuntime Load(string path) =>
+            Parse(File.ReadAllText(path)).Build();
+
+        public static WorldSpec Parse(string json)
+        {
+            var root = JObject.Parse(json);
+            var spec = new WorldSpec
+            {
+                WorldId = (string)root["worldId"],
+                Seed = ulong.Parse((string)root["seed"]),
+                Mode = WorldSpec.ParseMode((string)root["spatialMode"]),
+            };
+
+            foreach (var n in (JArray)root["regions"])
+            {
+                var r = (JObject)n;
+                var region = new RegionSpec
+                {
+                    Id = (string)r["id"],
+                    Width = (int)r["width"],
+                    Height = (int)r["height"],
+                };
+                if (r["blocked"] is JArray blocked)
+                {
+                    foreach (var cell in blocked)
+                    {
+                        var xy = (JArray)cell;
+                        region.Blocked.Add(new GridPos((int)xy[0], (int)xy[1]));
+                    }
+                }
+                spec.Regions.Add(region);
+            }
+
+            if (root["globals"] is JObject globals)
+            {
+                foreach (var kv in globals)
+                    spec.Globals[kv.Key] = (string)kv.Value;
+            }
+            return spec;
+        }
+    }
+}

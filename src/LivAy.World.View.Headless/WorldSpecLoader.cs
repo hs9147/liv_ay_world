@@ -6,35 +6,49 @@ using LivAy.World.Kernel.WorldModel;
 namespace LivAy.World.View.Headless;
 
 /// <summary>
-/// WorldSpec JSON 로더 (schemas/world-spec.schema.json의 최소 부분집합).
-/// { "worldId", "seed", "regions": [{ "id", "width", "height", "blocked": [[x,y],...] }] }
+/// WorldSpec JSON → <see cref="WorldSpec"/> DTO (schemas/world-spec.schema.json).
+/// 월드 구성은 Kernel의 <see cref="WorldSpec.Build"/>가 담당한다 — Unity 로더와
+/// 같은 코드를 쓰기 위해서다.
 /// </summary>
 public static class WorldSpecLoader
 {
-    public static KernelRuntime Load(string path)
+    public static KernelRuntime Load(string path) => Parse(File.ReadAllText(path)).Build();
+
+    public static WorldSpec Parse(string json)
     {
-        var root = (JsonObject)JsonNode.Parse(File.ReadAllBytes(path))!;
-        var meta = new WorldMeta
+        var root = (JsonObject)JsonNode.Parse(json)!;
+        var spec = new WorldSpec
         {
             WorldId = (string)root["worldId"]!,
             Seed = ulong.Parse(root["seed"]!.ToString()),
+            Mode = WorldSpec.ParseMode((string?)root["spatialMode"]),
         };
-        var rt = KernelBootstrap.Create(meta);
 
         foreach (var n in (JsonArray)root["regions"]!)
         {
             var r = (JsonObject)n!;
-            var region = new Region((string)r["id"]!, (int)r["width"]!, (int)r["height"]!);
+            var region = new RegionSpec
+            {
+                Id = (string)r["id"]!,
+                Width = (int)r["width"]!,
+                Height = (int)r["height"]!,
+            };
             if (r["blocked"] is JsonArray blocked)
             {
                 foreach (var cell in blocked)
                 {
                     var xy = (JsonArray)cell!;
-                    region.SetBlocked(new GridPos((int)xy[0]!, (int)xy[1]!), true);
+                    region.Blocked.Add(new GridPos((int)xy[0]!, (int)xy[1]!));
                 }
             }
-            rt.World.Regions.Add(region.RegionId, region);
+            spec.Regions.Add(region);
         }
-        return rt;
+
+        if (root["globals"] is JsonObject globals)
+        {
+            foreach (var kv in globals)
+                spec.Globals[kv.Key] = (string)kv.Value!;
+        }
+        return spec;
     }
 }
