@@ -1,13 +1,21 @@
 {
   "dependencies": {
+<<<<<<< HEAD
     "com.ivanmurzak.unity.mcp": "0.86.3",
+=======
+    "com.ivanmurzak.unity.mcp": "0.87.0",
+>>>>>>> c497d9d (config)
     "com.unity.2d.sprite": "1.0.0",
     "com.unity.2d.tilemap": "1.0.0",
     "com.unity.modules.imgui": "1.0.0",
     "com.unity.modules.jsonserialize": "1.0.0",
+<<<<<<< HEAD
     "com.unity.modules.uielements": "1.0.0",
     "com.unity.nuget.newtonsoft-json": "3.2.1",
     "com.unity.ugui": "2.0.0"
+=======
+    "com.unity.modules.uielements": "1.0.0"
+>>>>>>> c497d9d (config)
   },
   "scopedRegistries": [
     {
