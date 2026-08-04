@@ -5,7 +5,6 @@ obj/
 # Unity
 unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll
 unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll.meta
-unity/LivAyWorld2D/Packages/
 .claude/
 
 # Unity MCP 플러그인이 자동 설치하는 NuGet 의존성 (18MB).
@@ -13,8 +12,10 @@ unity/LivAyWorld2D/Packages/
 unity/LivAyWorld2D/Assets/Plugins/
 unity/LivAyWorld2D/Assets/Plugins.meta
 
-# 로컬 MCP 연결 설정 — 경로에 프로젝트 ID가 들어간다 (docs/unity-mcp-setup.md §2.4)
-unity/LivAyWorld2D/Packages/.mcp.json
+# 로컬 MCP 연결 설정 — URL 경로에 프로젝트 ID가 들어간다 (docs/unity-mcp-setup.md §2.4).
+# 플러그인 버전에 따라 프로젝트 루트 또는 Packages/에 쓰므로 양쪽 다 막는다.
+unity/LivAyWorld2D/**/.mcp.json
+unity/LivAyWorld2D/.mcp.json
 unity/LivAyWorld2D/Library/
 unity/LivAyWorld2D/Temp/
 unity/LivAyWorld2D/Logs/
