@@ -1,14 +1,14 @@
 {
   "description": "\uC131\uB2A5 baseline. \uD68C\uADC0 \uD310\uC815 \uAE30\uC900\uAC12 (\uC131\uB2A5\uAC00\uC774\uB4DC\uB77C\uC778 \u00A72.2). \uAC31\uC2E0\uC740 PR\uC5D0\uC11C \uC0AC\uC720\uC640 \uD568\uAED8 \u2014 \uCE68\uBB35 \uD68C\uADC0 \uAE08\uC9C0.",
-  "recordedOn": "2026-08-10T10:24:52Z",
+  "recordedOn": "2026-08-10T11:56:50Z",
   "machine": "Unix / 10 cores",
   "warnRatio": 1.2,
   "failRatio": 1.5,
   "entries": {
     "K-1": 0.1417,
-    "K-2": 0.0013,
-    "K-3": 27.2294,
-    "K-4": 21.9135,
-    "K-8": 1.5887
+    "K-2": 0.0012,
+    "K-3": 25.4723,
+    "K-4": 42.7111,
+    "K-8": 3.3543
   }
 }
