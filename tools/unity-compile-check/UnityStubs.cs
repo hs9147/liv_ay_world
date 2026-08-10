@@ -96,6 +96,14 @@ namespace UnityEngine
         public static T CreateInstance<T>() where T : ScriptableObject, new() => new T();
     }
 
+    [System.AttributeUsage(System.AttributeTargets.Class)]
+    public sealed class CreateAssetMenuAttribute : System.Attribute
+    {
+        public string fileName;
+        public string menuName;
+        public int order;
+    }
+
     public class Transform : Object
     {
         public Vector3 localPosition { get; set; }
