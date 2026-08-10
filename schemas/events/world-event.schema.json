@@ -13,9 +13,15 @@
     },
     "tick": { "type": "integer", "minimum": 0 },
     "source": { "$ref": "../common.schema.json#/definitions/entityId" },
+    "x": {
+      "type": "integer",
+      "description": "좌표 payload. ENTITY_MOVED·MOVE_BLOCKED·ENTITY_SPAWNED가 싣는다. data 맵이 아니라 정수 필드인 이유는 Tick당 엔티티 수만큼 발행되는 경로에서 문자열 변환이 Tick 할당 예산(K-10)을 잡아먹기 때문이다 (성능가이드라인 §2.4). x와 y는 함께 있거나 함께 없다"
+    },
+    "y": { "type": "integer" },
     "data": {
       "type": "object",
-      "additionalProperties": { "type": "string" }
+      "additionalProperties": { "type": "string" },
+      "description": "그 밖의 문자열 payload. 발행 빈도가 낮은 경로(Command·Plugin) 전용. 좌표는 여기 담지 않는다"
     }
   },
   "required": ["seq", "type", "tick"],

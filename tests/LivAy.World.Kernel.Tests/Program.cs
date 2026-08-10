@@ -40,6 +40,7 @@ public static class Program
         ("WorldSpec: 구성 결정론·오류 검출", WorldSpecBuildDeterminism),
         ("WorldSpec: Headless↔Unity 파서 일치", WorldSpecParserParity),
         ("Lifetime: 만료 제거·순서·결정론", LifetimeExpiry),
+        ("Event: 링버퍼 재사용·순서·잔존 payload 없음", EventLogRecycling),
         ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
@@ -938,6 +939,51 @@ public static class Program
         catch (ArgumentException)
         {
         }
+    }
+
+    /// <summary>
+    /// EventLog는 WorldEvent 인스턴스를 재사용한다 (KR-2 — 핫패스 할당 0).
+    /// 재사용은 조용한 오염을 만들 수 있으므로 세 가지를 못박는다:
+    /// 발행 순서, 용량 초과 시 오래된 것 탈락, <b>재사용 슬롯에 옛 payload 잔존 없음</b>.
+    /// </summary>
+    private static void EventLogRecycling()
+    {
+        const int Capacity = 1024;   // WorldState가 만드는 EventLog 용량
+        var rt = VerifySlice.CreateSliceRuntime();
+
+        // payload가 있는 이벤트를 먼저 흘려 둔다 — 이 슬롯들이 나중에 재사용된다
+        rt.Events.EmitWithData("TEST_DATA", null, ("k", "v"));
+        rt.Events.Emit("TEST_POS", null, 7, 9);
+        Eq(2, rt.World.Events.Count, "초기 2건");
+        var withPos = rt.World.Events.All().Single(e => e.Type == "TEST_POS");
+        True(withPos.HasPos && withPos.X == 7 && withPos.Y == 9, "좌표가 정수 필드에 실린다");
+        Eq("v", rt.World.Events.All().Single(e => e.Type == "TEST_DATA").GetData("k"), "data 조회");
+
+        // 링을 한 바퀴 넘긴다 — payload 없는 이벤트로만 채운다
+        var firstLap = new List<Events.WorldEvent>();
+        for (int i = 0; i < Capacity; i++)
+        {
+            rt.Events.Emit("TEST_PLAIN", null);
+            if (i >= Capacity - 8) firstLap.Add(rt.World.Events.All().Last());
+        }
+
+        var all = rt.World.Events.All().ToList();
+        Eq(Capacity, all.Count, "용량을 넘지 않는다");
+        Eq(Capacity, all.Count(e => e.Type == "TEST_PLAIN"), "앞선 2건은 밀려났다");
+        for (int i = 1; i < all.Count; i++)
+            True(all[i - 1].Seq < all[i].Seq, $"발행 순서 유지 (idx {i})");
+
+        // 핵심: 재사용된 슬롯에 옛 좌표·data가 남아 있지 않다
+        True(all.All(e => !e.HasPos), "재사용 슬롯에 좌표 잔존 없음");
+        True(all.All(e => e.GetData("k") == null), "재사용 슬롯에 data 잔존 없음");
+
+        // 재사용이 실제로 일어나는지 — 인스턴스 동일성으로 확인한다.
+        // 이게 없으면 위 검사들은 풀링이 없어도 통과한다.
+        for (int i = 0; i < Capacity; i++)
+            rt.Events.Emit("TEST_LAP2", null);
+        var secondLap = rt.World.Events.All().ToList();
+        int reused = secondLap.Count(e => firstLap.Any(f => ReferenceEquals(e, f)));
+        Eq(firstLap.Count, reused, "직전 바퀴의 인스턴스가 재사용된다");
     }
 
     /// <summary>

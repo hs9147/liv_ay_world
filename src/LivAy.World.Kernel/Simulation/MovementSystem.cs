@@ -53,16 +53,14 @@ namespace LivAy.World.Kernel.Simulation
                         next = new GridPos(cur.X, cur.Y + dy);
                     else
                     {
-                        ctx.Events.Emit(CoreEvents.MoveBlocked, entity,
-                            ("x", cur.X.ToString()), ("y", cur.Y.ToString()));
+                        ctx.Events.Emit(CoreEvents.MoveBlocked, entity, cur.X, cur.Y);
                         m.HasTarget = false;
                         m.AccumMilli = 0;
                         break;
                     }
 
                     gp.Value = next;
-                    ctx.Events.Emit(CoreEvents.EntityMoved, entity,
-                        ("x", next.X.ToString()), ("y", next.Y.ToString()));
+                    ctx.Events.Emit(CoreEvents.EntityMoved, entity, next.X, next.Y);
 
                     if (next == m.Target)
                     {

@@ -50,7 +50,7 @@ namespace LivAy.World.Kernel.Commands
             var error = descriptor.Validate(ctx, envelope.Payload);
             if (error != null)
             {
-                _events.Emit(CoreEvents.CommandFailed, null,
+                _events.EmitWithData(CoreEvents.CommandFailed, null,
                     ("commandId", envelope.CommandId),
                     ("errorCode", error.Value.Code));
                 return CommandResult.Fail(envelope.CommandId, error.Value.Code, error.Value.Message);

@@ -166,7 +166,7 @@ namespace LivAy.World.Plugin.Interaction
             var target = ctx.World.Components.Store<Interactable>().Get(p.Target);
             target.RemainingCooldown = target.CooldownTicks;
 
-            ctx.Events.Emit(TriggeredEvent, p.Actor,
+            ctx.Events.EmitWithData(TriggeredEvent, p.Actor,
                 ("target", p.Target.ToString()),
                 ("interactionId", target.InteractionId));
         }

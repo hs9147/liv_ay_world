@@ -206,7 +206,7 @@ namespace LivAy.World.Plugin.StoryAdapter
                 result.CreatedEntities.Add(id);
             }
 
-            ctx.Events.Emit(SceneEnteredEvent, null,
+            ctx.Events.EmitWithData(SceneEnteredEvent, null,
                 ("sceneId", p.SceneId),
                 ("regionId", p.RegionId),
                 ("castCount", p.Cast.Count.ToString()));
@@ -249,7 +249,7 @@ namespace LivAy.World.Plugin.StoryAdapter
             foreach (var kv in p.Hostility)
                 state.Hostility[kv.Key] = NarrativeState.Clamp(kv.Value);
 
-            ctx.Events.Emit(StateChangedEvent, id, ("characterId", p.CharacterId));
+            ctx.Events.EmitWithData(StateChangedEvent, id, ("characterId", p.CharacterId));
         }
 
         // ── story.set_progress / story.set_flag ──
@@ -321,7 +321,7 @@ namespace LivAy.World.Plugin.StoryAdapter
             }
 
             ctx.World.Globals.Remove(CastKeyPrefix + p.TempCharacterId);
-            ctx.Events.Emit(CharacterMergedEvent, null,
+            ctx.Events.EmitWithData(CharacterMergedEvent, null,
                 ("tempCharacterId", p.TempCharacterId),
                 ("realCharacterId", p.RealCharacterId));
         }

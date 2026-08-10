@@ -89,10 +89,10 @@ namespace LivAy.World.Kernel.Commands
                 ctx.World.Components.StoreFor(c).SetBoxed(id, c.Clone());
 
             result.CreatedEntities.Add(id);
-            ctx.Events.Emit(CoreEvents.EntitySpawned, id,
-                ("regionId", p.RegionId),
-                ("x", p.Pos.X.ToString()),
-                ("y", p.Pos.Y.ToString()));
+            // 좌표는 ENTITY_MOVED와 같은 자리(X·Y)에 싣는다 — 소비자가 이벤트마다
+            // 다른 규약을 알아야 하면 계약이 아니다.
+            ctx.Events.Emit(CoreEvents.EntitySpawned, id, p.Pos.X, p.Pos.Y)
+                .SetData("regionId", p.RegionId);
         }
 
         // ── move_entity ──
@@ -157,7 +157,7 @@ namespace LivAy.World.Kernel.Commands
         {
             var p = (SetGlobalPayload)payload;
             ctx.World.Globals[p.Key] = p.Value;
-            ctx.Events.Emit(CoreEvents.PropertyChanged, null, ("key", p.Key));
+            ctx.Events.EmitWithData(CoreEvents.PropertyChanged, null, ("key", p.Key));
         }
 
         // ── set_component ──
@@ -183,7 +183,7 @@ namespace LivAy.World.Kernel.Commands
             var p = (SetComponentPayload)payload;
             // spawn과 같은 이유로 복사해서 붙인다 (Command Log 불변성)
             ctx.World.Components.StoreFor(p.Component).SetBoxed(p.Entity, p.Component.Clone());
-            ctx.Events.Emit(CoreEvents.PropertyChanged, p.Entity,
+            ctx.Events.EmitWithData(CoreEvents.PropertyChanged, p.Entity,
                 ("component", ctx.World.Components.StoreFor(p.Component).SchemaName));
         }
     }
