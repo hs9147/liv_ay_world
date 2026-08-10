@@ -64,6 +64,8 @@ namespace LivAy.World.Kernel.Events
         public const string EntityDestroyed = "ENTITY_DESTROYED";
         public const string EntityMoved = "ENTITY_MOVED";
         public const string MoveBlocked = "MOVE_BLOCKED";
+        public const string RegionEntered = "REGION_ENTERED";
+        public const string RegionExited = "REGION_EXITED";
         public const string PropertyChanged = "PROPERTY_CHANGED";
         public const string CommandFailed = "COMMAND_FAILED";
     }

@@ -41,6 +41,7 @@ public static class Program
         ("WorldSpec: Headless↔Unity 파서 일치", WorldSpecParserParity),
         ("Lifetime: 만료 제거·순서·결정론", LifetimeExpiry),
         ("Event: 링버퍼 재사용·순서·잔존 payload 없음", EventLogRecycling),
+        ("Event: REGION_ENTERED/EXITED 전이 발행", RegionTransitionEvents),
         ("Plugin: 설치 — Component·System·Command·Validator", PluginInstall),
         ("Plugin: Manifest 검증 — 차원·권한·네임스페이스", PluginManifestGates),
         ("Plugin: Transaction 승격 후에도 유지", PluginSurvivesCommit),
@@ -939,6 +940,67 @@ public static class Program
         catch (ArgumentException)
         {
         }
+    }
+
+    /// <summary>
+    /// REGION_ENTERED는 Story Adapter 이벤트 필터의 최우선 통과 항목이다 —
+    /// backend가 "누가 어느 지역에 들어왔는지"를 아는 유일한 경로다.
+    /// spawn·재배치 어디서든 빠지지 않고 나가는지, 같은 Region 안 이동에는
+    /// 나가지 않는지를 고정한다.
+    /// </summary>
+    private static void RegionTransitionEvents()
+    {
+        var rt = VerifySlice.CreateSliceRuntime();
+        rt.World.Regions.Add("annex", new Region("annex", 8, 8));
+        var scope = new ExecScope(new ActorRef(ActorKind.Test, "t"), "trace-t");
+
+        List<Events.WorldEvent> Since(long seq) =>
+            rt.World.Events.All().Where(e => e.Seq > seq).ToList();
+
+        // 1) spawn — ENTITY_SPAWNED 다음에 REGION_ENTERED
+        long mark = rt.World.EventSeq;
+        var spawn = rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "s", Type = CoreCommands.SpawnEntity, Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main", Pos = new GridPos(1, 1),
+                Components = { new Movement { MilliTilesPerTick = 1000 } },
+            },
+        }, scope);
+        Eq(CommandStatus.Success, spawn.Status, "spawn 성공");
+        var id = spawn.CreatedEntities[0];
+
+        var after = Since(mark);
+        Eq(2, after.Count, "spawn은 이벤트 2건");
+        Eq(LivAy.World.Kernel.Events.CoreEvents.EntitySpawned, after[0].Type, "먼저 ENTITY_SPAWNED");
+        Eq(LivAy.World.Kernel.Events.CoreEvents.RegionEntered, after[1].Type, "다음 REGION_ENTERED");
+        Eq("main", after[1].GetData("regionId"), "진입 regionId");
+        True(after[1].HasPos && after[1].X == 1 && after[1].Y == 1, "진입 좌표");
+
+        // 2) 같은 Region 안 좌표 변경 — 전이가 아니다
+        mark = rt.World.EventSeq;
+        LivAy.World.Kernel.WorldModel.EntityPlacement.Place(rt.World, rt.Events, id,
+            "main", new GridPos(2, 2));
+        Eq(0, Since(mark).Count, "같은 Region 재배치는 전이 이벤트 없음");
+
+        // 3) 다른 Region으로 — EXITED 다음 ENTERED
+        mark = rt.World.EventSeq;
+        LivAy.World.Kernel.WorldModel.EntityPlacement.Place(rt.World, rt.Events, id,
+            "annex", new GridPos(3, 4));
+        var moved = Since(mark);
+        Eq(2, moved.Count, "전이는 이벤트 2건");
+        Eq(LivAy.World.Kernel.Events.CoreEvents.RegionExited, moved[0].Type, "먼저 REGION_EXITED");
+        Eq("main", moved[0].GetData("regionId"), "떠난 regionId");
+        Eq(LivAy.World.Kernel.Events.CoreEvents.RegionEntered, moved[1].Type, "다음 REGION_ENTERED");
+        Eq("annex", moved[1].GetData("regionId"), "들어온 regionId");
+        Eq("annex", rt.World.Components.Store<GridPosition>().Get(id).RegionId, "상태도 갱신된다");
+
+        // 4) Story 필터가 이 이벤트를 통과시킨다 (계약 연결 확인)
+        Eq(LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify(
+               LivAy.World.Kernel.Events.CoreEvents.RegionEntered),
+           LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify("REGION_ENTERED"),
+           "상수와 필터 문자열이 같다");
     }
 
     /// <summary>

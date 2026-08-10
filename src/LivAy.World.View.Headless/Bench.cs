@@ -325,51 +325,42 @@ public static class Bench
         return pass;
     }
 
+    /// <summary>
+    /// 벤치용 월드를 <b>Command를 거치지 않고</b> 직접 만든다 (WorldSpec 초기 Entity와
+    /// 같은 방식). Command로 10,000개를 한 Tick에 spawn하면 Event 예산
+    /// (<see cref="LivAy.World.Kernel.Events.EventBus.MaxEventsPerTick"/>)에 걸린다 —
+    /// 대량 초기 적재는 사건의 연쇄가 아니라 초기 상태 구성이므로 Event를 내지 않는
+    /// 편이 맞고, 그래야 측정하려는 비용(Clone·Commit·Hash)만 남는다.
+    ///
+    /// Command 실행 비용은 K-2가 따로 잰다.
+    /// </summary>
     private static KernelRuntime CreateWorld(int width, int height, int entityCount, bool withTargets)
     {
         var rt = KernelBootstrap.Create(new WorldMeta { WorldId = "bench", Seed = 7 });
         rt.World.Regions.Add("main", new Region("main", width, height));
-        var scope = new ExecScope(new ActorRef(ActorKind.Test, "bench"), "trace-bench");
         var rng = rt.World.Rng.GetStream("bench.setup");
+        var positions = rt.World.Components.Store<GridPosition>();
+        var movements = rt.World.Components.Store<Movement>();
+        var visuals = rt.World.Components.Store<VisualRef>();
+        var tags = rt.World.Components.Store<Tags>();
 
         for (int i = 0; i < entityCount; i++)
         {
-            var payload = new SpawnEntityPayload
+            var id = rt.World.Entities.Create();
+            positions.Set(id, new GridPosition
             {
                 RegionId = "main",
-                Pos = new GridPos(rng.NextRange(0, width), rng.NextRange(0, height)),
-                Components =
-                {
-                    new Movement { MilliTilesPerTick = 1000 },
-                    new VisualRef { AssetId = "bench.dummy" },
-                    new Tags { Values = { "bench" } },
-                },
-            };
-            var result = rt.Bus.Execute(new CommandEnvelope
-            {
-                CommandId = $"s{i}",
-                Type = CoreCommands.SpawnEntity,
-                Source = scope.Actor,
-                Payload = payload,
-            }, scope);
-            if (result.Status != CommandStatus.Success)
-                throw new InvalidOperationException($"bench setup spawn rejected: {result.ErrorCode}");
-
+                Value = new GridPos(rng.NextRange(0, width), rng.NextRange(0, height)),
+            });
+            var movement = new Movement { MilliTilesPerTick = 1000 };
             if (withTargets)
             {
-                var entity = result.CreatedEntities[0];
-                rt.Bus.Execute(new CommandEnvelope
-                {
-                    CommandId = $"m{i}",
-                    Type = CoreCommands.MoveEntity,
-                    Source = scope.Actor,
-                    Payload = new MoveEntityPayload
-                    {
-                        Entity = entity,
-                        Target = new GridPos(rng.NextRange(0, width), rng.NextRange(0, height)),
-                    },
-                }, scope);
+                movement.HasTarget = true;
+                movement.Target = new GridPos(rng.NextRange(0, width), rng.NextRange(0, height));
             }
+            movements.Set(id, movement);
+            visuals.Set(id, new VisualRef { AssetId = "bench.dummy" });
+            tags.Set(id, new Tags { Values = { "bench" } });
         }
         return rt;
     }

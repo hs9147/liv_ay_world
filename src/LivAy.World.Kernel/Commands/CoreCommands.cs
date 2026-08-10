@@ -80,8 +80,6 @@ namespace LivAy.World.Kernel.Commands
             var p = (SpawnEntityPayload)payload;
             var id = ctx.World.Entities.Create();
 
-            ctx.World.Components.Store<GridPosition>()
-                .Set(id, new GridPosition { RegionId = p.RegionId, Value = p.Pos });
             // Payload의 인스턴스를 그대로 붙이면 Command Log가 불변이 아니게 된다 —
             // 이후 System이 컴포넌트를 변형하면 로그에 담긴 값도 함께 바뀌어
             // Replay가 다른 초기 상태에서 출발한다 (성공 기준 6 위반).
@@ -93,6 +91,10 @@ namespace LivAy.World.Kernel.Commands
             // 다른 규약을 알아야 하면 계약이 아니다.
             ctx.Events.Emit(CoreEvents.EntitySpawned, id, p.Pos.X, p.Pos.Y)
                 .SetData("regionId", p.RegionId);
+
+            // 배치는 EntityPlacement로만 한다 — REGION_ENTERED 발행을 빠뜨리지 않기
+            // 위해서다. ENTITY_SPAWNED 뒤에 오는 순서가 읽는 쪽에 자연스럽다.
+            WorldModel.EntityPlacement.Place(ctx.World, ctx.Events, id, p.RegionId, p.Pos);
         }
 
         // ── move_entity ──

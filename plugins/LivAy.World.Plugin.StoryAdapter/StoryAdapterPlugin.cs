@@ -180,21 +180,18 @@ namespace LivAy.World.Plugin.StoryAdapter
                 var existing = FindCharacter(ctx.World, member.CharacterId);
                 if (existing != null)
                 {
-                    // 이미 등장한 캐릭터는 재배치한다 — 중복 spawn을 만들지 않는다
-                    if (member.HasSpawn && positions.TryGet(existing.Value, out var gp))
-                    {
-                        gp.RegionId = p.RegionId;
-                        gp.Value = member.Spawn;
-                    }
+                    // 이미 등장한 캐릭터는 재배치한다 — 중복 spawn을 만들지 않는다.
+                    // 직접 GridPosition을 쓰지 않는다: Region이 바뀌면 REGION_ENTERED가
+                    // 나가야 하고 그 판단은 EntityPlacement가 한다.
+                    if (member.HasSpawn && positions.Has(existing.Value))
+                        LivAy.World.Kernel.WorldModel.EntityPlacement.Place(
+                            ctx.World, ctx.Events, existing.Value, p.RegionId, member.Spawn);
                     continue;
                 }
 
                 var id = ctx.World.Entities.Create();
-                positions.Set(id, new GridPosition
-                {
-                    RegionId = p.RegionId,
-                    Value = member.HasSpawn ? member.Spawn : default,
-                });
+                LivAy.World.Kernel.WorldModel.EntityPlacement.Place(ctx.World, ctx.Events, id,
+                    p.RegionId, member.HasSpawn ? member.Spawn : default);
                 ctx.World.Components.Store<NarrativeState>()
                     .Set(id, new NarrativeState { CharacterId = member.CharacterId });
                 ctx.World.Components.Store<VisualRef>()

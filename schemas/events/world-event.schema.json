@@ -9,7 +9,7 @@
     "type": {
       "type": "string",
       "pattern": "^([A-Z][A-Z_]*|[a-z][a-z0-9_]*\\.[A-Z][A-Z_]*)$",
-      "description": "Core: WORLD_LOADED, ENTITY_SPAWNED, ENTITY_DESTROYED, ENTITY_MOVED, MOVE_BLOCKED, PROPERTY_CHANGED, COMMAND_FAILED (구현됨) / TICK_STARTED, REGION_ENTERED, REGION_EXITED, COLLISION_STARTED, COLLISION_ENDED, VALIDATION_FAILED, SNAPSHOT_CREATED (예약). Plugin 예: combat.DAMAGE_APPLIED"
+      "description": "Core: ENTITY_SPAWNED, ENTITY_DESTROYED, ENTITY_MOVED, MOVE_BLOCKED, REGION_ENTERED, REGION_EXITED, PROPERTY_CHANGED, COMMAND_FAILED (구현됨) / WORLD_LOADED, TICK_STARTED, COLLISION_STARTED, COLLISION_ENDED, VALIDATION_FAILED, SNAPSHOT_CREATED (예약). Plugin 예: combat.DAMAGE_APPLIED"
     },
     "tick": { "type": "integer", "minimum": 0 },
     "source": { "$ref": "../common.schema.json#/definitions/entityId" },
