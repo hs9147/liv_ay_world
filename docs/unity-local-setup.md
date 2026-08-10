@@ -126,10 +126,18 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect
 CI의 회귀 판정(+20% 경고 / +50% 실패)은 `bench/baseline.json`이 있어야 동작한다. 개발 컨테이너는 부하 편차가 커서(K-1 ±40%) baseline으로 쓸 수 없으므로 **이 Mac에서 한 번 기록해 커밋한다.**
 
 ```bash
-# 다른 무거운 작업이 없는 상태에서
+# 반드시 최신 코드로 — 벤치 항목이 추가됐는데 낡은 빌드로 기록하면 그 항목이 baseline에 빠진다
+git pull && dotnet build -c Release
+
+# 다른 무거운 작업이 없는 상태에서 (Xcode·브라우저·Unity 컴파일 등을 닫는다)
 dotnet run --project src/LivAy.World.View.Headless -c Release -- bench --save-baseline
 git add bench/baseline.json && git commit -m "chore: 성능 baseline 기록 (macOS)"
 ```
+
+기록 후 **두 가지를 확인한다.**
+
+1. **항목 수가 10개인가** (`K-1`~`K-10`). 적으면 낡은 빌드로 기록한 것이다. `bench`를 그냥 돌리면 `baseline에 없는 항목 N개: ...`로 알려준다.
+2. **직전 baseline 대비 크게 뛴 값이 없는가.** 부하가 섞이면 min 추정으로도 2배까지 오른다(2026-08-10 실측: K-4 21.9→42.7ms, K-8 1.59→3.35ms). **부풀려진 baseline은 이후 진짜 회귀를 가려 게이트를 무력화한다** — 뛴 값이 있으면 조용한 상태에서 다시 기록한다.
 
 이후 `bench`는 이 값과 대조한다. 기능 추가로 비용이 정당하게 늘었다면 PR에서 사유와 함께 baseline을 갱신한다 — 침묵 회귀 금지 (성능가이드라인 §2.2).
 

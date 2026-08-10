@@ -269,6 +269,20 @@ public static class Bench
         string recordedMachine = (string)doc["machine"]!;
         Console.WriteLine($"  baseline: {(string)doc["recordedOn"]!} / {recordedMachine}");
 
+        // baseline에 없는 항목을 머신 일치 여부와 무관하게 먼저 알린다.
+        // "어떤 항목이 baseline에 빠져 있는가"는 머신과 상관없는 정보이고,
+        // 대개 벤치를 추가한 뒤 낡은 빌드로 --save-baseline을 돌렸다는 뜻이다.
+        var missing = new List<string>();
+        foreach (var r in Results)
+            if (entries[r.Id] == null)
+                missing.Add(r.Id);
+        if (missing.Count > 0)
+        {
+            Console.WriteLine($"  (baseline에 없는 항목 {missing.Count}개: {string.Join(", ", missing)}" +
+                " — 회귀 판정에서 제외된다)");
+            Console.WriteLine("   벤치를 추가한 뒤라면 최신 빌드로 bench --save-baseline을 다시 돌린다.");
+        }
+
         string machine = MachineId();
         if (recordedMachine != machine)
         {
