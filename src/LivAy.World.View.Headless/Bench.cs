@@ -151,7 +151,7 @@ public static class Bench
             ["description"] = "성능 baseline. 회귀 판정 기준값 (성능가이드라인 §2.2). " +
                 "갱신은 PR에서 사유와 함께 — 침묵 회귀 금지.",
             ["recordedOn"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-            ["machine"] = $"{Environment.OSVersion.Platform} / {Environment.ProcessorCount} cores",
+            ["machine"] = MachineId(),
             ["warnRatio"] = WarnRatio,
             ["failRatio"] = FailRatio,
             ["entries"] = entries,
@@ -163,8 +163,20 @@ public static class Bench
     }
 
     /// <summary>
+    /// 측정 머신 식별자. baseline 회귀 판정은 <b>같은 머신에서만</b> 의미가 있으므로
+    /// 기록·대조 양쪽이 같은 값을 써야 한다.
+    ///
+    /// 플랫폼+코어 수라는 거친 지문이다 — 플랫폼과 코어 수가 같은 다른 머신은 구별하지
+    /// 못한다. 그래도 "모든 머신을 같다고 보는" 것보다는 정확하고, 실제로 갈리는 경우
+    /// (10코어 Mac ↔ 4코어 컨테이너)를 잡는다.
+    /// </summary>
+    private static string MachineId() =>
+        $"{Environment.OSVersion.Platform} / {Environment.ProcessorCount} cores";
+
+    /// <summary>
     /// baseline이 없으면 검사를 건너뛴다(최초 실행). 있으면 +20% 경고 / +50% 실패.
     /// baseline보다 빨라진 것은 보고만 하고 통과시킨다.
+    /// 측정 머신이 다르면 비교 자체가 무의미하므로 판정을 건너뛴다.
     /// </summary>
     private static bool CompareBaseline(string path)
     {
@@ -177,7 +189,17 @@ public static class Bench
         var doc = (System.Text.Json.Nodes.JsonObject)
             System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
         var entries = (System.Text.Json.Nodes.JsonObject)doc["entries"]!;
-        Console.WriteLine($"  baseline: {(string)doc["recordedOn"]!} / {(string)doc["machine"]!}");
+        string recordedMachine = (string)doc["machine"]!;
+        Console.WriteLine($"  baseline: {(string)doc["recordedOn"]!} / {recordedMachine}");
+
+        string machine = MachineId();
+        if (recordedMachine != machine)
+        {
+            Console.WriteLine($"  (측정 머신 불일치 — 회귀 판정 건너뜀. 현재: {machine})");
+            Console.WriteLine($"   baseline은 같은 머신에서만 의미가 있다. " +
+                "이 머신에서 판정하려면 bench --save-baseline으로 따로 기록한다.");
+            return true;
+        }
 
         bool pass = true;
         foreach (var r in Results)
