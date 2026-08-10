@@ -49,6 +49,30 @@ public static class WorldSpecLoader
             foreach (var kv in globals)
                 spec.Globals[kv.Key] = (string)kv.Value!;
         }
+
+        if (root["entities"] is JsonArray entities)
+        {
+            foreach (var n in entities)
+            {
+                var e = (JsonObject)n!;
+                var pos = (JsonObject)e["pos"]!;
+                var entity = new EntitySpec
+                {
+                    RegionId = (string)e["regionId"]!,
+                    Pos = new GridPos((int)pos["x"]!, (int)pos["y"]!),
+                    Asset = (string?)e["asset"],
+                    Speed = (int?)e["speed"],
+                    Lifetime = (int?)e["lifetime"],
+                };
+                if (e["tags"] is JsonArray tags)
+                {
+                    entity.Tags = new List<string>();
+                    foreach (var t in tags)
+                        entity.Tags.Add((string)t!);
+                }
+                spec.Entities.Add(entity);
+            }
+        }
         return spec;
     }
 }

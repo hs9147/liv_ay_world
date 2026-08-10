@@ -1,0 +1,40 @@
+{
+  "schema": "world-spec",
+  "version": "1.0.0",
+  "worldId": "authored_village",
+  "seed": 4242,
+  "spatialMode": "grid2d",
+  "regions": [
+    {
+      "id": "main",
+      "width": 24,
+      "height": 24,
+      "blocked": [[8, 8], [8, 9], [8, 10], [9, 8], [10, 8]]
+    }
+  ],
+  "globals": {
+    "story.flag.intro_seen": "false"
+  },
+  "entities": [
+    {
+      "regionId": "main",
+      "pos": { "x": 2, "y": 2 },
+      "tags": ["npc", "civilian"],
+      "asset": "character.villager_01",
+      "speed": 500
+    },
+    {
+      "regionId": "main",
+      "pos": { "x": 3, "y": 6 },
+      "tags": ["npc", "guard"],
+      "asset": "character.guard_01",
+      "speed": 700
+    },
+    {
+      "regionId": "main",
+      "pos": { "x": 20, "y": 20 },
+      "tags": ["prop"],
+      "asset": "prop.crate_01"
+    }
+  ]
+}

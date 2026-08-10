@@ -25,11 +25,45 @@
       "type": "object",
       "additionalProperties": { "type": "string" },
       "description": "전역 변수 초기값. story.* 네임스페이스 포함"
+    },
+    "entities": {
+      "type": "array",
+      "description": "월드 초기 Entity. 선언 순서대로 생성되므로 EntityId가 결정적이다. 저작 데이터이므로 Event를 발행하지 않는다 — Region과 같은 초기 상태다.",
+      "items": { "$ref": "#/definitions/entitySpec" }
     }
   },
   "required": ["worldId", "seed", "regions"],
   "additionalProperties": false,
   "definitions": {
+    "entitySpec": {
+      "type": "object",
+      "description": "저작 시점의 Entity. Component의 런타임 전용 필드(Movement.accum·hasTarget 등)는 담지 않는다 — 초기값은 커널이 부여한다. 필드명은 대응 Component 스키마와 같게 쓴다.",
+      "properties": {
+        "regionId": { "type": "string", "minLength": 1 },
+        "pos": { "$ref": "common.schema.json#/definitions/gridPos" },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Tags Component (Tags.schema.json의 values)"
+        },
+        "asset": {
+          "type": "string",
+          "description": "VisualRef Component (VisualRef.schema.json의 asset). View의 Asset Profile이 해석한다"
+        },
+        "speed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Movement Component (Movement.schema.json의 speed, 밀리타일/Tick). 생략하면 Movement를 붙이지 않는다"
+        },
+        "lifetime": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lifetime Component (Lifetime.schema.json의 remaining, Tick). 생략하면 Lifetime을 붙이지 않는다"
+        }
+      },
+      "required": ["regionId", "pos"],
+      "additionalProperties": false
+    },
     "regionSpec": {
       "type": "object",
       "properties": {

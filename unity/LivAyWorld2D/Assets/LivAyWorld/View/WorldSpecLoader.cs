@@ -2,6 +2,7 @@
 // 링크되므로 실제 컴파일 조건을 명시해 경고 차이를 없앤다.
 #nullable disable
 
+using System.Collections.Generic;
 using System.IO;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Math;
@@ -57,6 +58,30 @@ namespace LivAy.World.View.Unity2D
             {
                 foreach (var kv in globals)
                     spec.Globals[kv.Key] = (string)kv.Value;
+            }
+
+            if (root["entities"] is JArray entities)
+            {
+                foreach (var n in entities)
+                {
+                    var e = (JObject)n;
+                    var pos = (JObject)e["pos"];
+                    var entity = new EntitySpec
+                    {
+                        RegionId = (string)e["regionId"],
+                        Pos = new GridPos((int)pos["x"], (int)pos["y"]),
+                        Asset = (string)e["asset"],
+                        Speed = (int?)e["speed"],
+                        Lifetime = (int?)e["lifetime"],
+                    };
+                    if (e["tags"] is JArray tags)
+                    {
+                        entity.Tags = new List<string>();
+                        foreach (var t in tags)
+                            entity.Tags.Add((string)t);
+                    }
+                    spec.Entities.Add(entity);
+                }
             }
             return spec;
         }

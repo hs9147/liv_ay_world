@@ -886,6 +886,8 @@ public static class Program
         True(region.IsBlocked(new GridPos(8, 8)), "blocked cell applied");
         True(!region.IsBlocked(new GridPos(0, 0)), "unblocked cell untouched");
 
+        WorldSpecEntities();
+
         // Region 선언 순서는 결과에 섞이지 않는다 (WorldState.Regions가 SortedDictionary)
         var forward = TwoRegionSpec("alpha", "beta").Build().World.ComputeStateHash();
         var reversed = TwoRegionSpec("beta", "alpha").Build().World.ComputeStateHash();
@@ -1008,11 +1010,21 @@ public static class Program
     {
         string fixture = File.ReadAllText(Path.Combine(FindRepoRoot(),
             "tests/LivAy.World.Fixtures/agent/village-guard.world.json"));
+        string authored = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
 
         // ExpectedSeed는 "양쪽이 똑같이 틀려도 통과"를 막는다 — 동등성만으로는 부족하다.
         var cases = new (string Name, string Json, ulong ExpectedSeed)[]
         {
             ("픽스처", fixture, 1234UL),
+            ("저작 픽스처 — 엔티티 3개", authored, 4242UL),
+            ("entity 최소 형태 (Component 전부 생략)",
+             "{\"worldId\":\"w\",\"seed\":5,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]," +
+             "\"entities\":[{\"regionId\":\"r\",\"pos\":{\"x\":1,\"y\":2}}]}", 5UL),
+            ("entity speed 0·빈 tags — 0과 미지정을 구별해야 한다",
+             "{\"worldId\":\"w\",\"seed\":5,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]," +
+             "\"entities\":[{\"regionId\":\"r\",\"pos\":{\"x\":1,\"y\":2},\"speed\":0," +
+             "\"tags\":[],\"lifetime\":0}]}", 5UL),
             ("seed 정수",
              "{\"worldId\":\"w\",\"seed\":1234,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]}", 1234UL),
             ("seed 문자열 (스키마 허용)",
@@ -1042,12 +1054,89 @@ public static class Program
             Eq(headless.Mode, unity.Mode, $"[{name}] spatialMode");
             Eq(headless.Regions.Count, unity.Regions.Count, $"[{name}] region count");
             Eq(headless.Globals.Count, unity.Globals.Count, $"[{name}] globals count");
+            Eq(headless.Entities.Count, unity.Entities.Count, $"[{name}] entity count");
+            for (int i = 0; i < headless.Entities.Count; i++)
+            {
+                var h = headless.Entities[i];
+                var u = unity.Entities[i];
+                Eq(h.RegionId, u.RegionId, $"[{name}] entities[{i}].regionId");
+                Eq(h.Pos, u.Pos, $"[{name}] entities[{i}].pos");
+                Eq(h.Asset, u.Asset, $"[{name}] entities[{i}].asset");
+                // 0과 미지정은 다른 뜻이다 — null 여부까지 일치해야 한다
+                Eq(h.Speed, u.Speed, $"[{name}] entities[{i}].speed");
+                Eq(h.Lifetime, u.Lifetime, $"[{name}] entities[{i}].lifetime");
+                Eq(h.Tags?.Count, u.Tags?.Count, $"[{name}] entities[{i}].tags");
+            }
 
             // 최종 판정은 State Hash — 어떤 필드가 어긋나든 여기서 드러난다
             Eq(headless.Build().World.ComputeStateHash(),
                unity.Build().World.ComputeStateHash(),
                $"[{name}] state hash");
         }
+    }
+
+    /// <summary>
+    /// WorldSpec의 초기 Entity: 선언 순서대로 생성되고(EntityId 결정적), Component가
+    /// 지정한 것만 붙고, 잘못된 좌표는 몇 번째 항목인지와 함께 거절된다.
+    ///
+    /// Command를 거치지 않는다는 점도 확인한다 — 초기 상태를 Command Log에 넣으면
+    /// Replay가 스냅샷의 엔티티 위에 같은 엔티티를 또 만든다 (성공 기준 6).
+    /// </summary>
+    private static void WorldSpecEntities()
+    {
+        string json = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        var rt = WorldSpecLoader.Parse(json).Build();
+
+        Eq(3, rt.World.Entities.AliveCount, "entity count");
+        Eq(0, rt.Bus.ExecutedLog.Count, "초기 Entity는 Command Log에 남지 않는다");
+
+        // 선언 순서 = EntityId 순서
+        var ids = rt.World.Components.Store<GridPosition>().Ordered().Select(kv => kv.Key).ToList();
+        Eq(3, ids.Count, "positioned entities");
+        var first = rt.World.Components.Store<GridPosition>();
+        Eq(new GridPos(2, 2), first.Get(ids[0]).Value, "entities[0] 위치");
+        Eq(new GridPos(3, 6), first.Get(ids[1]).Value, "entities[1] 위치");
+        Eq(new GridPos(20, 20), first.Get(ids[2]).Value, "entities[2] 위치");
+
+        // 지정한 Component만 붙는다 — prop은 speed가 없으므로 Movement가 없다
+        Eq(700, rt.World.Components.Store<Movement>().Get(ids[1]).MilliTilesPerTick, "guard speed");
+        True(!rt.World.Components.Store<Movement>().TryGet(ids[2], out _), "prop에는 Movement 없음");
+        Eq("prop.crate_01", rt.World.Components.Store<VisualRef>().Get(ids[2]).AssetId, "prop asset");
+        Eq(2, rt.World.Components.Store<Tags>().Get(ids[0]).Values.Count, "civilian tags");
+        True(!rt.World.Components.Store<Lifetime>().TryGet(ids[0], out _), "lifetime 미지정 → 없음");
+        Eq("false", rt.World.Globals["story.flag.intro_seen"], "globals");
+
+        // 같은 Spec은 같은 해시
+        Eq(rt.World.ComputeStateHash(), WorldSpecLoader.Parse(json).Build().World.ComputeStateHash(),
+            "same spec same hash");
+
+        // 잘못된 Entity는 인덱스와 함께 거절된다
+        void Rejected(string label, EntitySpec bad, string mustContain)
+        {
+            var spec = new WorldSpec { WorldId = "w", Seed = 1 };
+            spec.Regions.Add(new RegionSpec
+            {
+                Id = "r", Width = 4, Height = 4,
+                Blocked = { new GridPos(1, 1) },
+            });
+            spec.Entities.Add(new EntitySpec { RegionId = "r", Pos = new GridPos(0, 0) });
+            spec.Entities.Add(bad);
+            try
+            {
+                spec.Build();
+                throw new Exception($"{label} must throw");
+            }
+            catch (ArgumentException e)
+            {
+                True(e.Message.Contains("entities[1]") && e.Message.Contains(mustContain),
+                    $"{label}: {e.Message}");
+            }
+        }
+
+        Rejected("범위 밖", new EntitySpec { RegionId = "r", Pos = new GridPos(9, 0) }, "범위 밖");
+        Rejected("차단 타일", new EntitySpec { RegionId = "r", Pos = new GridPos(1, 1) }, "차단");
+        Rejected("없는 region", new EntitySpec { RegionId = "nope", Pos = new GridPos(0, 0) }, "region");
     }
 
     /// <summary>크기를 id에서 파생시켜, 순서를 뒤집어도 (id, 크기) 짝이 유지되게 한다.</summary>
