@@ -36,6 +36,20 @@ namespace LivAy.World.View.Unity2D
             return sprite;
         }
 
+        /// <summary>
+        /// AssetProfile에 등록된 Sprite를 반환한다. 없으면 태그 색상 사각형으로 폴백.
+        /// </summary>
+        public static Sprite Resolve(string assetId, string[] tags, AssetProfile profile)
+        {
+            if (profile != null)
+            {
+                var sprite = profile.TryGet(assetId);
+                if (sprite != null)
+                    return sprite;
+            }
+            return Solid(ColorFor(tags));
+        }
+
         /// <summary>태그 기반 색상. 논리 Asset ID가 붙기 전의 임시 표현.</summary>
         public static Color ColorFor(string[] tags)
         {

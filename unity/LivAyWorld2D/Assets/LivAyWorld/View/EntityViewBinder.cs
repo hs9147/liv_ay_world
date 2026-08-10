@@ -13,8 +13,15 @@ namespace LivAy.World.View.Unity2D
         private readonly Transform _root;
         private readonly Dictionary<string, EntityView> _live = new Dictionary<string, EntityView>();
         private readonly Stack<EntityView> _pool = new Stack<EntityView>();
+        private AssetProfile _profile;
 
-        public EntityViewBinder(Transform root) { _root = root; }
+        public EntityViewBinder(Transform root, AssetProfile profile = null)
+        {
+            _root = root;
+            _profile = profile;
+        }
+
+        public void SetProfile(AssetProfile profile) => _profile = profile;
 
         public int LiveCount => _live.Count;
         public int PooledCount => _pool.Count;
@@ -28,7 +35,7 @@ namespace LivAy.World.View.Unity2D
                 _live.Add(dto.Id, view);
             }
             view.Target = ViewSpace.ToScene(dto.X, dto.Y);
-            view.Renderer.sprite = SpriteFactory.Solid(SpriteFactory.ColorFor(dto.Tags));
+            view.Renderer.sprite = SpriteFactory.Resolve(dto.AssetId, dto.Tags, _profile);
             // 신규 배치는 즉시 위치 확정, 이동은 Interpolate가 따라간다
             if (!view.Placed)
             {

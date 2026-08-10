@@ -39,6 +39,10 @@ namespace LivAy.World.View.Unity2D
         public Tilemap BlockedTilemap;
         public Transform EntityRoot;
 
+        [Header("Asset Profile")]
+        [Tooltip("논리 AssetId → Sprite 매핑. 비우면 태그 기반 색상 사각형으로 폴백한다.")]
+        public AssetProfile AssetProfile;
+
         public WorldHost Host { get; private set; }
         public string CurrentRegionId { get; private set; } = "main";
         public WorldMode Mode { get; private set; } = WorldMode.Play;
@@ -56,7 +60,7 @@ namespace LivAy.World.View.Unity2D
 
         private void Awake()
         {
-            _binder = new EntityViewBinder(EntityRoot != null ? EntityRoot : transform);
+            _binder = new EntityViewBinder(EntityRoot != null ? EntityRoot : transform, AssetProfile);
             if (GroundTilemap != null && BlockedTilemap != null)
                 _tilemap = new TilemapSync(GroundTilemap, BlockedTilemap);
 
