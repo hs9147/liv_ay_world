@@ -28,7 +28,11 @@ public static class Bench
     private const double WarnRatio = 1.20;
     private const double FailRatio = 1.50;
 
-    private static readonly List<(string Id, double Ms, double Budget)> Results = new();
+    /// <summary>
+    /// Unit은 회귀 판정 범위를 가른다 — 시간은 머신에 종속이지만 할당 바이트는
+    /// 결정적이라 머신이 달라도 비교할 수 있다 (CompareBaseline 참고).
+    /// </summary>
+    private static readonly List<(string Id, double Value, double Budget, string Unit)> Results = new();
 
     public static int Run(bool saveBaseline = false, string? baselinePath = null)
     {
@@ -221,7 +225,7 @@ public static class Bench
     {
         var entries = new System.Text.Json.Nodes.JsonObject();
         foreach (var r in Results)
-            entries[r.Id] = System.Math.Round(r.Ms, 4);
+            entries[r.Id] = System.Math.Round(r.Value, 4);
 
         var doc = new System.Text.Json.Nodes.JsonObject
         {
@@ -283,25 +287,31 @@ public static class Bench
             Console.WriteLine("   벤치를 추가한 뒤라면 최신 빌드로 bench --save-baseline을 다시 돌린다.");
         }
 
+        // 머신이 다르면 시간 지표는 하드웨어 차이를 재므로 건너뛴다. 그러나 할당
+        // 바이트는 결정적이어서(Mac 330880 vs 컨테이너 330880.16, 비율 1.0000005)
+        // 머신과 무관하게 비교할 수 있다 — 할당 회귀는 어디서 돌려도 잡는다.
         string machine = MachineId();
-        if (recordedMachine != machine)
+        bool sameMachine = recordedMachine == machine;
+        if (!sameMachine)
         {
-            Console.WriteLine($"  (측정 머신 불일치 — 회귀 판정 건너뜀. 현재: {machine})");
-            Console.WriteLine($"   baseline은 같은 머신에서만 의미가 있다. " +
+            Console.WriteLine($"  (측정 머신 불일치 — 시간 지표 회귀 판정 건너뜀. 현재: {machine})");
+            Console.WriteLine($"   시간 baseline은 같은 머신에서만 의미가 있다. " +
                 "이 머신에서 판정하려면 bench --save-baseline으로 따로 기록한다.");
-            return true;
+            Console.WriteLine("   할당 지표(B/tick)는 결정적이므로 계속 대조한다.");
         }
 
         bool pass = true;
         foreach (var r in Results)
         {
+            if (!sameMachine && r.Unit == "ms")
+                continue;
             if (entries[r.Id] is not System.Text.Json.Nodes.JsonNode node)
             {
                 Console.WriteLine($"  {r.Id,-24} baseline 없음 (신규 항목)");
                 continue;
             }
-            double baseMs = (double)node!;
-            double ratio = baseMs > 0 ? r.Ms / baseMs : 1.0;
+            double baseValue = (double)node!;
+            double ratio = baseValue > 0 ? r.Value / baseValue : 1.0;
             string verdict =
                 ratio >= FailRatio ? "REGRESSION" :
                 ratio >= WarnRatio ? "warn" :
@@ -309,7 +319,7 @@ public static class Bench
             if (ratio >= FailRatio)
                 pass = false;
             if (verdict != "ok")
-                Console.WriteLine($"  {r.Id,-24} {r.Ms,8:F3} ms vs base {baseMs,8:F3} ms " +
+                Console.WriteLine($"  {r.Id,-24} {r.Value,9:F3} {r.Unit} vs base {baseValue,9:F3} {r.Unit} " +
                     $"({(ratio - 1) * 100:+0.0;-0.0}%)  {verdict}");
         }
         return pass;
@@ -396,7 +406,7 @@ public static class Bench
     /// <summary>게이트 없이 값만 보고한다. Results에는 넣으므로 회귀 판정은 적용된다.</summary>
     private static void ReportOnly(string name, double actual, double budget, string unit = "ms")
     {
-        Results.Add((name.Split(' ')[0], actual, budget));
+        Results.Add((name.Split(' ')[0], actual, budget, unit));
         Console.WriteLine($"  {name,-24} {actual,9:F3} {unit}  " +
             $"(참고 예산 {budget} {unit})  리포트");
     }
@@ -404,7 +414,7 @@ public static class Bench
     private static bool Report(string name, double actual, double budget, string unit = "ms")
     {
         bool ok = actual <= budget;
-        Results.Add((name.Split(' ')[0], actual, budget));   // "K-1 tick(...)" → "K-1"
+        Results.Add((name.Split(' ')[0], actual, budget, unit));   // "K-1 tick(...)" → "K-1"
         Console.WriteLine($"  {name,-24} {actual,9:F3} {unit}  (budget {budget} {unit})  {(ok ? "OK" : "OVER")}");
         return ok;
     }
