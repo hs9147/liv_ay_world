@@ -12,6 +12,7 @@ unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll.meta
 unity/LivAyWorld2D/Assets/Plugins/
 **/nuget/
 unity/LivAyWorld2D/Assets/Plugins.meta
+**/com.ivanmurzak.unity.mcp/
 
 # 로컬 MCP 연결 설정 — URL 경로에 프로젝트 ID가 들어간다 (docs/unity-mcp-setup.md §2.4).
 # 플러그인 버전에 따라 프로젝트 루트 또는 Packages/에 쓰므로 양쪽 다 막는다.
