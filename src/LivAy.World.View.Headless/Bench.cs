@@ -17,7 +17,12 @@ public static class Bench
     private const double BudgetCommandMs = 1.0;   // K-2
     private const double BudgetTxBeginMs = 100.0; // K-3
     private const double BudgetTxCommitMs = 500.0;// K-4
+    private const double BudgetPathMs = 16.0;     // K-5
+    private const double BudgetFastSimMs = 3000.0;// K-6
+    private const double BudgetSnapshotMs = 2000.0;// K-7
     private const double BudgetHashMs = 10.0;     // K-8
+    private const double BudgetSpecLoadMs = 5000.0;// K-9
+    private const double BudgetTickAllocBytes = 1024.0; // K-10 (0 목표, 1KB/tick 허용)
 
     /// <summary>회귀 판정 임계 (성능가이드라인 §2.2).</summary>
     private const double WarnRatio = 1.20;
@@ -113,11 +118,83 @@ public static class Bench
             pass &= Report("K-4 tx.commit(10k)", commitMs, BudgetTxCommitMs);
         }
 
+        // ── K-5: A* 최악 케이스 (512×512 대각 관통, 지그재그 벽) ──
+        {
+            var rt = CreateWorld(512, 512, entityCount: 0, withTargets: false);
+            var region = rt.World.Regions["main"];
+            // 직선으로 못 가게 만든다 — 벽마다 한 칸씩 통로를 두어 경로는 존재하되
+            // 탐색이 격자를 크게 훑도록 강제한다. 빈 격자는 A*의 최악이 아니다.
+            for (int x = 16; x < 512; x += 32)
+                for (int y = 0; y < 511; y++)
+                    region.SetBlocked(new GridPos(x, y), true);
+
+            var path = default(LivAy.World.Kernel.Spatial.PathResult);
+            double ms = MeasureMin(5, () => path = LivAy.World.Kernel.Spatial.GridPathfinder
+                .FindPath(region, new GridPos(0, 0), new GridPos(511, 511)));
+            if (path == null || !path.Found)
+                throw new InvalidOperationException(
+                    $"bench K-5: 경로를 찾지 못했다 (budgetExhausted={path?.BudgetExhausted})");
+            pass &= Report("K-5 a*(512x512 관통)", ms, BudgetPathMs);
+        }
+
+        // ── K-6: Fast Simulation 300 Tick (Agent 검증 루프, 1k entity 이동 중) ──
+        {
+            var rt = CreateWorld(512, 512, entityCount: 1000, withTargets: true);
+            rt.Simulator.RunTicks(10); // warmup
+            var retarget = rt.World.Rng.GetStream("bench.fastsim");
+            double ms = MeasureMin(3,
+                action: () => rt.Simulator.RunTicks(300),
+                setup: () =>
+                {
+                    foreach (var kv in rt.World.Components.Store<Movement>().Ordered())
+                    {
+                        kv.Value.HasTarget = true;
+                        kv.Value.Target = new GridPos(retarget.NextRange(0, 512), retarget.NextRange(0, 512));
+                    }
+                });
+            pass &= Report("K-6 fastSim(300 tick)", ms, BudgetFastSimMs);
+        }
+
+        // ── K-7: Snapshot 저장 (10k entity, 인코딩 + gzip + 디스크 쓰기) ──
+        {
+            var rt = CreateWorld(512, 512, entityCount: 10_000, withTargets: false);
+            string dir = Path.Combine(Path.GetTempPath(), "livay-bench-snap");
+            Directory.CreateDirectory(Path.Combine(dir, "snapshots"));
+            int seq = 0;
+            double ms = MeasureMin(3, () =>
+                Persistence.SaveStore.WriteSnapshot(dir, $"bench_{seq++}", rt.World));
+            Directory.Delete(dir, recursive: true);
+            pass &= Report("K-7 snapshot(10k)", ms, BudgetSnapshotMs);
+        }
+
         // ── K-8: StateHash (10k entity) ──
         {
             var rt = CreateWorld(512, 512, entityCount: 10_000, withTargets: false);
             double ms = MeasureMin(7, () => rt.World.ComputeStateHash());
             pass &= Report("K-8 stateHash(10k)", ms, BudgetHashMs);
+        }
+
+        // ── K-9: WorldSpec 초기 로딩 (파싱 + 월드 조립, 10k entity) ──
+        {
+            string json = BuildLargeSpecJson(width: 512, height: 512, entityCount: 10_000);
+            double ms = MeasureMin(3, () => WorldSpecLoader.Parse(json).Build());
+            pass &= Report("K-9 specLoad(10k)", ms, BudgetSpecLoadMs);
+        }
+
+        // ── K-10: Tick 루프 내 힙 할당 (정상 상태) ──
+        {
+            var rt = CreateWorld(512, 512, entityCount: 1000, withTargets: true);
+            rt.Simulator.RunTicks(20);  // 워밍업으로 1회성 할당(스토어 성장 등)을 배제한다
+            const int ticks = 200;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            rt.Simulator.RunTicks(ticks);
+            long after = GC.GetAllocatedBytesForCurrentThread();
+            // 성능가이드라인 §1.1에서 K-10의 측정 수단은 "벤치마크 리포트"다 — 절대
+            // 예산으로 빌드를 막지 않는다. 현재 설계로는 이벤트를 내보내는 만큼
+            // 할당이 늘어 1KB/tick을 만족할 수 없다 (§8 참고). 회귀 판정은 적용된다:
+            // 같은 머신에서 이 값이 뛰면 tick 경로에 새 할당이 들어온 것이다.
+            ReportOnly("K-10 tickAlloc", (after - before) / (double)ticks,
+                BudgetTickAllocBytes, unit: "B/tick");
         }
 
         if (!pass)
@@ -302,11 +379,40 @@ public static class Bench
         return best;
     }
 
-    private static bool Report(string name, double actualMs, double budgetMs)
+    /// <summary>게이트 없이 값만 보고한다. Results에는 넣으므로 회귀 판정은 적용된다.</summary>
+    private static void ReportOnly(string name, double actual, double budget, string unit = "ms")
     {
-        bool ok = actualMs <= budgetMs;
-        Results.Add((name.Split(' ')[0], actualMs, budgetMs));   // "K-1 tick(...)" → "K-1"
-        Console.WriteLine($"  {name,-24} {actualMs,8:F3} ms  (budget {budgetMs} ms)  {(ok ? "OK" : "OVER")}");
+        Results.Add((name.Split(' ')[0], actual, budget));
+        Console.WriteLine($"  {name,-24} {actual,9:F3} {unit}  " +
+            $"(참고 예산 {budget} {unit})  리포트");
+    }
+
+    private static bool Report(string name, double actual, double budget, string unit = "ms")
+    {
+        bool ok = actual <= budget;
+        Results.Add((name.Split(' ')[0], actual, budget));   // "K-1 tick(...)" → "K-1"
+        Console.WriteLine($"  {name,-24} {actual,9:F3} {unit}  (budget {budget} {unit})  {(ok ? "OK" : "OVER")}");
         return ok;
+    }
+
+    /// <summary>
+    /// K-9용 대형 WorldSpec JSON. 실제 파일을 쓰지 않는 이유: 측정 대상은 파싱과
+    /// 월드 조립이고, 수 MB 파일 읽기는 디스크 상태에 따라 흔들려 신호를 흐린다.
+    /// 좌표는 시드 없이 격자로 배치해 회차 간 완전 재현된다.
+    /// </summary>
+    private static string BuildLargeSpecJson(int width, int height, int entityCount)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("{\"worldId\":\"bench_spec\",\"seed\":7,\"regions\":[{\"id\":\"main\"")
+          .Append(",\"width\":").Append(width).Append(",\"height\":").Append(height)
+          .Append("}],\"entities\":[");
+        for (int i = 0; i < entityCount; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append("{\"regionId\":\"main\",\"pos\":{\"x\":").Append(i % width)
+              .Append(",\"y\":").Append(i / width).Append("},\"asset\":\"a")
+              .Append(i % 32).Append("\",\"speed\":").Append(500 + (i % 5) * 100).Append('}');
+        }
+        return sb.Append("]}").ToString();
     }
 }
