@@ -5,8 +5,6 @@ obj/
 # Unity
 unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll
 unity/LivAyWorld2D/Assets/LivAyWorld/Plugins/*.dll.meta
-unity/LivAyWorld2D/Assets/LivAyWorld/Packages/com.ivanmurak.unity-mcp/*
-unity/LivAyWorld2D/Packages/com.ivanmurzak.unity.mcp/
 .claude/
 
 # Unity MCP 플러그인이 자동 설치하는 NuGet 의존성 (18MB).
