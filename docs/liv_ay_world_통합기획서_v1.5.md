@@ -38,12 +38,18 @@ liv_ay_backend  (FastAPI / Firestore / Vertex AI)
 └── 재화·인증·콘텐츠 API
 
 liv_ay_contract + liv_ay_runtime   ← 보드게임 제품 라인 (본 제품과 독립)
-liv_ay_frontend (Flutter)          ← 유저 클라이언트
-liv_ay_studio   (React)            ← 크리에이터 도구
+liv_ay_studio   (웹)               ← 크리에이터 도구 (OSMU 트랜스미디어)
+
+소비 클라이언트 계보 (studio가 저작 → 각 플레이어가 실행)
+├── liv_ay_frontend (Flutter)  ← VN 전용
+├── liv_ay_universe (Flutter)  ← books·reels·games·community·shop
+└── liv_ay_world    (Unity)    ← 본 제품. universe 다음 단계
 
 liv_ay_world (본 제품)
 └── Story Manager의 서사를 공간·엔티티가 있는 월드로 실행하는 런타임
 ```
+
+**소비 계보에서의 위치 (2026-08-10 확정, §18 #4)**: liv_ay_world는 **독립 Unity 앱**이며 universe에 임베드되지 않는다. universe와 나누는 기준은 장르가 아니라 **편집 가능성**이다 — universe는 읽고·보고·플레이하는 앱이고, liv_ay_world는 그 안에서 세계를 **수정·검증·커밋**한다(Edit 모드·Transaction·Validation·Agent). 궁극적으로 studio가 프리뷰(WebGL)로 연계하지만 지금은 독립적으로 구축한다.
 
 - Story Engine(= backend AI Story Manager)은 **완성된 외부 시스템**으로 취급하며 재설계하지 않는다.
 - liv_ay_world는 liv_ay_contract에 **의존하지 않는다**. 두 제품 라인의 계약은 별개다.
@@ -716,7 +722,7 @@ MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 �
 | 1 | Phase별 일정·인력의 현실성 | §15 추정은 1~2인 가정. 실제 투입 인력 확정 후 재산정 |
 | ~~2~~ | ~~Unity 에디션·버전~~ | **확정 (2026-08-02)**: Unity 6000.3.20f1 (macOS Apple Silicon LTS). 실행·parity 대조 완료. 라이선스 비용만 별도 확인 |
 | 3 | Control Plane의 LLM 모델·예산 | backend의 기존 예산 캡 체계와 통합 여부 |
-| 4 | 크리에이터 제품 형태 | Unity 데스크톱 단독 vs liv_ay_studio(웹)와의 관계 정의 |
+| ~~4~~ | ~~크리에이터 제품 형태~~ | **확정 (2026-08-10)**: `liv_ay_world`는 **독립 Unity 앱**이며 `universe`·`runtime`과 독립적으로 구축한다. 소비 플레이어 계보에서 **universe 다음** 단계이고, 궁극적으로 studio가 프리뷰로 연계한다. universe와 분리하는 이유는 복잡도 — 구체적으로는 **편집 가능성**(Edit 모드·Transaction·Validation·Agent)이다. 데스크톱 단독도, universe 임베드도 아니다. 근거·잔여 미결: [제품형태 논의](제품형태_논의_§18-4.md) |
 | 5 | Story Adapter 계약의 backend 측 오너 | Plugin 구현·검증 완료. 남은 것은 앱 셸 HTTP 연동 주체(#4와 연동)와 Event 수신 엔드포인트 신설 여부 |
 | ~~6~~ | ~~고정소수점 정밀도~~ | **확정 (2026-08-02)**: 1/1000 단위 (`Fx`). 구현·결정론 검증 완료 |
 | 7 | 3D Phase 착수 판단 기준 | 2D 제품 지표(사용률·콘텐츠 수) 기준 정의 |
