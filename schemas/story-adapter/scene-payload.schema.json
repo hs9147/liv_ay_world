@@ -28,6 +28,10 @@
           },
           "spawn": {
             "$ref": "../common.schema.json#/definitions/gridPos"
+          },
+          "hostCharacterId": {
+            "type": "string",
+            "description": "이 인물이 다른 인물의 몸 안에 있을 때 그 숙주의 characterId (빙의). 빙의한 인격은 자기 몸이 없어 GridPosition을 갖지 않는다 — 그 방에 있는 것은 숙주이므로 REGION_ENTERED도 숙주 것만 나간다. 감정·관계는 인격별로 따로 관리된다. spawn과 함께 쓰지 않는다."
           }
         },
         "required": [

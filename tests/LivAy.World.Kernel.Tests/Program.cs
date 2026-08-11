@@ -58,6 +58,7 @@ public static class Program
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
         ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
+        ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
     };
 
     public static int Main()
@@ -1917,6 +1918,67 @@ public static class Program
             "Command Log 재생이 커밋된 월드와 일치한다 (성공 기준 6)");
     }
 
+    /// <summary>
+    /// [8회차] — 윤아가 엘의 몸 안에 있고 <b>둘이 각자 감정을 갖는다.</b> 서로 대화도 한다.
+    ///
+    /// 기존 수단으로는 표현되지 않았다: cast로 따로 등장시키면 몸이 둘이 되고,
+    /// charLinks로 병합하면 하나가 되면서 한쪽 상태가 사라진다. 빙의는 둘 다 아니다.
+    /// 그래서 cast에 hostCharacterId를 두었다 — 빙의한 인격은 자기 몸(GridPosition)이 없다.
+    /// </summary>
+    private static void NarrativePossession()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-possess");
+
+        long before = rt.World.EventSeq;
+        var applied = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            rt, LoadScene(Path.Combine(root, dir + "s06-possession.scene.json")), scope);
+        True(applied.Applied && applied.ErrorCode == null,
+            $"빙의 장면 적용: {applied.ErrorCode} {string.Join(";", applied.Warnings)}");
+
+        EntityId Entity(string characterId)
+        {
+            foreach (var kv in rt.World.Components
+                         .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return kv.Key;
+            throw new Exception($"등장하지 않은 인물: {characterId}");
+        }
+
+        var el = Entity("char_el");
+        var yuna = Entity("char_yuna");
+        True(!el.Equals(yuna), "두 인격은 서로 다른 엔티티다 — 각자 감정을 갖는다");
+
+        var narratives = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>();
+        Eq(100, narratives.Get(el).Sorrow, "엘의 슬픔");
+        Eq(70, narratives.Get(yuna).Anger, "윤아의 분노는 따로 관리된다");
+        Eq(85, narratives.Get(yuna).Affinity["char_el"], "윤아가 엘에게 갖는 마음");
+
+        // 몸은 하나다 — 빙의한 인격에는 GridPosition이 없다
+        var positions = rt.World.Components.Store<GridPosition>();
+        True(positions.Has(el), "엘은 몸이 있다");
+        True(!positions.Has(yuna), "윤아는 몸이 없다 — 위치는 숙주의 것이다");
+        Eq("char_el", rt.World.Components.Store<Ownership>().Get(yuna).OwnerId, "숙주가 기록된다");
+
+        // 그 방에 있는 것은 숙주뿐이다 — backend가 받는 REGION_ENTERED도 1건
+        int entered = rt.World.Events.All().Count(e => e.Seq > before
+            && e.Type == LivAy.World.Kernel.Events.CoreEvents.RegionEntered);
+        Eq(1, entered, "REGION_ENTERED는 숙주 것만 나간다");
+
+        // 검증: 숙주 없는 빙의는 거절된다
+        var orphan = new LivAy.World.Plugin.StoryAdapter.ScenePayload
+        {
+            SceneId = "orphan", RegionId = "cottage",
+            Cast = { new LivAy.World.Plugin.StoryAdapter.SceneCast
+                     { CharacterId = "char_ghost", TemplateId = "t", HostCharacterId = "char_nobody" } },
+        };
+        var rejected = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, orphan, scope);
+        Eq(ErrorCodes.EntityNotFound, rejected.ErrorCode, "숙주가 없으면 거절된다");
+    }
+
     private static object FindNarrative(LivAy.World.Kernel.Bootstrap.KernelRuntime rt, string characterId)
     {
         foreach (var kv in rt.World.Components
@@ -1954,6 +2016,7 @@ public static class Program
                 cast.HasSpawn = true;
                 cast.Spawn = new GridPos((int)sp["x"]!, (int)sp["y"]!);
             }
+            cast.HostCharacterId = (string?)c["hostCharacterId"] ?? "";
             payload.Cast.Add(cast);
         }
 

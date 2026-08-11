@@ -16,6 +16,8 @@ namespace LivAy.World.Plugin.StoryAdapter
         public string TemplateId = "";
         public bool HasSpawn;
         public GridPos Spawn;
+        /// <summary>빙의한 인격이면 숙주의 characterId. <see cref="CastMember.HostCharacterId"/> 참고.</summary>
+        public string HostCharacterId = "";
     }
 
     public sealed class SceneStateDelta
@@ -142,6 +144,7 @@ namespace LivAy.World.Plugin.StoryAdapter
                     TemplateId = member.TemplateId,
                     HasSpawn = member.HasSpawn,
                     Spawn = member.Spawn,
+                    HostCharacterId = member.HostCharacterId,
                 });
 
             var scene = Issue(StoryAdapterPlugin.EnterScene, enterScene);

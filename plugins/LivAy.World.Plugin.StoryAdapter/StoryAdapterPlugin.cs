@@ -18,6 +18,13 @@ namespace LivAy.World.Plugin.StoryAdapter
         public string TemplateId = "";
         public bool HasSpawn;
         public GridPos Spawn;
+
+        /// <summary>
+        /// 이 인물이 <b>다른 인물의 몸 안에 있다</b>면 그 숙주의 characterId.
+        /// 빙의한 인격은 자기 몸이 없으므로 GridPosition을 갖지 않는다 — 위치는
+        /// 숙주의 것이고, 감정·관계만 따로 관리된다.
+        /// </summary>
+        public string HostCharacterId = "";
     }
 
     public sealed class EnterScenePayload
@@ -172,6 +179,20 @@ namespace LivAy.World.Plugin.StoryAdapter
                 return (ErrorCodes.InvalidArgs, "payload must be EnterScenePayload with sceneId");
             if (!ctx.World.Regions.TryGetValue(p.RegionId, out var region))
                 return (ErrorCodes.RegionNotFound, $"region not found: {p.RegionId}");
+            foreach (var m in p.Cast)
+            {
+                if (m.HostCharacterId.Length == 0)
+                    continue;
+                if (m.HostCharacterId == m.CharacterId)
+                    return (ErrorCodes.InvalidArgs, $"자기 자신에게 빙의할 수 없다: {m.CharacterId}");
+                bool hostPresent = FindCharacter(ctx.World, m.HostCharacterId) != null;
+                foreach (var other in p.Cast)
+                    if (other.CharacterId == m.HostCharacterId && other.HostCharacterId.Length == 0)
+                        hostPresent = true;
+                if (!hostPresent)
+                    return (ErrorCodes.EntityNotFound,
+                        $"숙주가 등장하지 않았다: {m.HostCharacterId} (빙의: {m.CharacterId})");
+            }
 
             foreach (var member in p.Cast)
             {
@@ -207,8 +228,18 @@ namespace LivAy.World.Plugin.StoryAdapter
                 }
 
                 var id = ctx.World.Entities.Create();
-                LivAy.World.Kernel.WorldModel.EntityPlacement.Place(ctx.World, ctx.Events, id,
-                    p.RegionId, member.HasSpawn ? member.Spawn : default);
+                if (member.HostCharacterId.Length > 0)
+                {
+                    // 빙의 — 몸이 없다. GridPosition을 주지 않으므로 View에 그려지지 않고
+                    // REGION_ENTERED도 나가지 않는다. 그 방에 있는 것은 숙주이지 이 인격이 아니다.
+                    ctx.World.Components.Store<Ownership>()
+                        .Set(id, new Ownership { OwnerType = "host", OwnerId = member.HostCharacterId });
+                }
+                else
+                {
+                    LivAy.World.Kernel.WorldModel.EntityPlacement.Place(ctx.World, ctx.Events, id,
+                        p.RegionId, member.HasSpawn ? member.Spawn : default);
+                }
                 ctx.World.Components.Store<NarrativeState>()
                     .Set(id, new NarrativeState { CharacterId = member.CharacterId });
                 ctx.World.Components.Store<VisualRef>()
