@@ -216,6 +216,11 @@ namespace LivAy.World.Kernel.Transactions
                 throw new InvalidOperationException(
                     "staging clone 정합성 실패 — Component.Clone/Hash 구현 누락 의심 (D-05)");
 
+            // 분기는 새 세계다 — 방문자(비아토레)는 따라오지 않는다. 정합성 검사 뒤에
+            // 제거하므로 D-05 클론 검증은 그대로 유지된다.
+            if (branchOnly)
+                VisitorPresence.StripFrom(stagingWorld);
+
             var staging = KernelBootstrap.CreateAround(stagingWorld, isStaging: true);
             if (_plugins.Length > 0)
                 staging.LoadPlugins(_plugins);

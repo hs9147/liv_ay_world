@@ -438,8 +438,23 @@ public static class Program
         var user = new ExecScope(new ActorRef(ActorKind.User, "viatore"), "trace-v");
         var agent = AgentScope();
 
-        // 세계 A — 비아토레가 (2,2)에서 (10,2)로 여행 중
-        var viatore = host.Live.Bus.Execute(SpawnCmd("v", 2, 2), user).CreatedEntities[0];
+        // 세계 A — 비아토레가 (2,2)에서 (10,2)로 여행 중. 사용자는 유일한 비아토레다.
+        var viatore = host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "v", Type = CoreCommands.SpawnEntity, Source = user.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main", Pos = new GridPos(2, 2),
+                Components =
+                {
+                    new Movement(),
+                    new Ownership
+                    {
+                        OwnerType = VisitorPresence.PlayerOwnerType, OwnerId = "viatore-hs",
+                    },
+                },
+            },
+        }, user).CreatedEntities[0];
         host.Live.Bus.Execute(new CommandEnvelope
         {
             CommandId = "m", Type = CoreCommands.MoveEntity, Source = user.Actor,
@@ -459,8 +474,9 @@ public static class Program
         host.RunTick();
         Eq(3L, host.Live.World.Tick, "편집 중 부모 Tick 진행");
         Eq(new GridPos(5, 2), PosOf(host.Live.World, viatore), "비아토레는 A에서 계속 여행한다");
-        Eq(new GridPos(3, 2), PosOf(tx.Staging.World, viatore),
-            "B의 사본은 분기 시점에 멈춰 있다");
+        // 비아토레는 유일하다 — B에는 애초에 없다 (사본이 아니라 부재)
+        True(!tx.Staging.World.Entities.IsAlive(viatore),
+            "분기 세계에 비아토레 사본이 없다");
 
         // 부모에 분기 이후 Command를 하나 더 — 자식 로그에 섞이면 안 된다
         host.Live.Bus.Execute(new CommandEnvelope
@@ -492,6 +508,9 @@ public static class Program
         var branch = pub.Branch!;
         True(!ReferenceEquals(branch, host), "자식은 별개 Host");
         Eq(branchHash, branch.Live.World.ComputeStateHash(), "자식 = 편집된 세계");
+        True(!branch.Live.World.Entities.IsAlive(viatore), "발행된 세계에도 비아토레가 없다");
+        Eq(0, CountPlayerOwned(branch.Live.World), "자식에 플레이어 소유 엔티티 0");
+        Eq(1, CountPlayerOwned(host.Live.World), "부모의 비아토레는 그대로 1");
         Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, branch.Mode, "발행된 세계는 Play로 시작한다");
         Eq(pub.ParentSnapshotId, tx.SnapshotIdBefore, "분기점 기록");
 
@@ -509,6 +528,15 @@ public static class Program
 
     private static GridPos PosOf(WorldState w, EntityId e) =>
         w.Components.Store<GridPosition>().Get(e).Value;
+
+    private static int CountPlayerOwned(WorldState w)
+    {
+        int n = 0;
+        foreach (var kv in w.Components.Store<Ownership>().Ordered())
+            if (kv.Value.OwnerType == VisitorPresence.PlayerOwnerType)
+                n++;
+        return n;
+    }
 
     private static void TxAgentWriteGate()
     {
