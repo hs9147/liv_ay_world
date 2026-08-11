@@ -55,6 +55,7 @@ public static class Program
         ("Story: 검증 — 미등장 캐릭터·범위 밖 값·차단 셀", StoryValidation),
         ("Story: Event 필터 분류", StoryEventFilter),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
+        ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
     };
 
     public static int Main()
@@ -1646,6 +1647,155 @@ public static class Program
     }
 
     // ── Story Adapter (성공 기준 4, 설계서 §10) ──
+
+    /// <summary>
+    /// 설정 자료(archive_narrative [5회차])의 장면을 <b>데이터로 두고 실제로 돌린다.</b>
+    /// 목적은 기능 검증이 아니라 <b>서사가 이 커널 위에서 표현되는가</b>를 확인하는 것이다 —
+    /// 표현되지 않는 것이 곧 공백이고, 그 공백은 아래 주석과 docs/설정_대비_런타임_분석.md에
+    /// 기록한다.
+    ///
+    /// 장면: 크루세이드 무리가 남매(엘·로이)와 부모를 결박하고 창조자의 이름을 요구한다.
+    /// 아버지가 이름을 말하고 살해당해 끌려간다.
+    ///
+    /// <b>ScenePayload 파서가 이 테스트에 있는 것 자체가 발견이다.</b> Kernel은 의존성 0,
+    /// Plugin은 Kernel만 참조, Headless는 Plugin을 컴파일 타임에 참조하면 안 된다(성공 기준 5).
+    /// 따라서 이 저장소에는 ScenePayload JSON을 읽을 수 있는 곳이 없다 — 앱 셸뿐이고
+    /// 그것은 기획서 §18 #4 대기다.
+    /// </summary>
+    private static void NarrativeSceneH830512()
+    {
+        string root = FindRepoRoot();
+        var rt = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+
+        var scene = LoadScene(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/s01-the-name.scene.json"));
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-narrative");
+
+        long beforeSeq = rt.World.EventSeq;
+        var applied = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, scene, scope);
+        True(applied.Applied && applied.ErrorCode == null,
+            $"장면이 그대로 적용된다: {applied.ErrorCode} {string.Join(";", applied.Warnings)}");
+
+        // ── 서사가 요구하는 상태 ──
+        Eq(6, rt.World.Entities.AliveCount, "7인이 등장하고 아버지가 빠져 6인이 남는다");
+        var narratives = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>();
+
+        LivAy.World.Plugin.StoryAdapter.NarrativeState Of(string characterId)
+        {
+            foreach (var kv in narratives.Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return kv.Value;
+            throw new Exception($"등장하지 않은 인물: {characterId}");
+        }
+
+        var el = Of("char_el");
+        Eq(95, el.Sorrow, "엘의 슬픔");
+        Eq(60, el.Anger, "엘의 분노");
+        Eq(80, el.Hostility["char_captain"], "엘의 우두머리에 대한 악의");
+        Eq(100, el.Affinity["char_father"], "엘의 아버지에 대한 호의");
+        Eq(95, Of("char_roy").Hostility["char_captain"], "로이의 악의가 더 크다");
+        Eq(100, Of("char_mother").Sorrow, "어머니의 슬픔은 최대");
+
+        Eq("true", rt.World.Globals["story.flag.name_revealed"], "이름이 알려졌다");
+        Eq("1", rt.World.Globals["story.progress.name_revealed"], "사건 진행도");
+        Eq("true", rt.World.Globals["story.flag.father_taken"], "아버지가 끌려갔다");
+
+        // ── backend가 받게 될 이벤트 (event-filter.json 규칙) ──
+        int passed = 0, blocked = 0;
+        foreach (var e in rt.World.Events.All())
+        {
+            if (e.Seq <= beforeSeq) continue;
+            if (LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify(e.Type)
+                == LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Pass) passed++;
+            else blocked++;
+        }
+        True(passed >= 9, $"REGION_ENTERED 7 + story.* + ENTITY_DESTROYED가 backend로 나간다 (통과 {passed}, 차단 {blocked})");
+
+        // ── 장면의 결말: 아버지가 월드에서 빠진다 ──
+        // 떠나기 전에 마지막 감정이 기록되어야 한다 (exits는 stateDeltas 뒤에 적용된다).
+        Eq(1, applied.ExitedCharacters.Count, "퇴장 1인");
+        True(!narratives.Ordered().Any(kv => kv.Value.CharacterId == "char_father"),
+            "아버지는 더 이상 월드에 없다");
+        True(narratives.Ordered().Any(kv => kv.Value.CharacterId == "char_el"),
+            "남매는 남는다");
+        // backend가 이 사실을 받아야 다음 장면에 아버지를 다시 부르지 않는다
+        True(rt.World.Events.All().Any(e => e.Seq > beforeSeq
+                && e.Type == LivAy.World.Kernel.Events.CoreEvents.EntityDestroyed),
+            "ENTITY_DESTROYED가 backend 통과 목록으로 나간다");
+    }
+
+    /// <summary>
+    /// ScenePayload JSON → 객체. <b>테스트 전용 하네스다</b> — 운영 경로가 아니다.
+    /// 이 파서가 여기 있는 이유는 위 주석 참고.
+    /// </summary>
+    private static LivAy.World.Plugin.StoryAdapter.ScenePayload LoadScene(string path)
+    {
+        var root = (System.Text.Json.Nodes.JsonObject)
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var payload = new LivAy.World.Plugin.StoryAdapter.ScenePayload
+        {
+            SceneId = (string)root["sceneId"]!,
+            RegionId = (string?)root["regionId"] ?? "",
+        };
+
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["cast"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+        {
+            var c = (System.Text.Json.Nodes.JsonObject)n!;
+            var cast = new LivAy.World.Plugin.StoryAdapter.SceneCast
+            {
+                CharacterId = (string)c["characterId"]!,
+                TemplateId = (string)c["templateId"]!,
+            };
+            if (c["spawn"] is System.Text.Json.Nodes.JsonObject sp)
+            {
+                cast.HasSpawn = true;
+                cast.Spawn = new GridPos((int)sp["x"]!, (int)sp["y"]!);
+            }
+            payload.Cast.Add(cast);
+        }
+
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["stateDeltas"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+        {
+            var d = (System.Text.Json.Nodes.JsonObject)n!;
+            var delta = new LivAy.World.Plugin.StoryAdapter.SceneStateDelta
+            {
+                CharacterId = (string)d["characterId"]!,
+            };
+            if (d["emotions"] is System.Text.Json.Nodes.JsonObject em)
+            {
+                delta.Joy = (int?)em["joy"];
+                delta.Anger = (int?)em["anger"];
+                delta.Sorrow = (int?)em["sorrow"];
+                delta.Pleasure = (int?)em["pleasure"];
+            }
+            if (d["affinity"] is System.Text.Json.Nodes.JsonObject af)
+                foreach (var kv in af) delta.Affinity[kv.Key] = (int)kv.Value!;
+            if (d["hostility"] is System.Text.Json.Nodes.JsonObject ho)
+                foreach (var kv in ho) delta.Hostility[kv.Key] = (int)kv.Value!;
+            payload.StateDeltas.Add(delta);
+        }
+
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["progress"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+        {
+            var p = (System.Text.Json.Nodes.JsonObject)n!;
+            payload.Progress.Add(((string)p["eventId"]!, (int)p["value"]!));
+        }
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["flags"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+        {
+            var f = (System.Text.Json.Nodes.JsonObject)n!;
+            payload.Flags.Add(((string)f["flagId"]!, (bool)f["value"]!));
+        }
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["exits"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+            payload.Exits.Add((string)n!);
+        return payload;
+    }
 
     private static LivAy.World.Kernel.Bootstrap.KernelRuntime StoryRuntime()
     {

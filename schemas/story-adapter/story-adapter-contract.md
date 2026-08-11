@@ -27,10 +27,17 @@
 | `progress[]` | `story.set_progress` → `Globals["story.progress.{eventId}"]` | 정수 문자열로 저장 |
 | `flags[]` | `story.set_flag` → `Globals["story.flag.{flagId}"]` | "true"/"false" |
 | `charLinks[]` (temp→real 병합) | `story.merge_character` → 매핑 이전 또는 임시 엔티티 제거 | **cast 배치보다 먼저** 적용한다 |
+| `exits[]` (인물 퇴장) | `story.exit_scene` → 엔티티 제거 + 매핑 해제 + `ENTITY_DESTROYED` | **가장 마지막**에 적용한다 — 떠나는 인물도 이 장면의 `stateDeltas`를 먼저 받아야 마지막 감정이 기록된다 |
 | 선택지 제시 | 변환 없음 | UI 소관 (앱 셸) |
 | 유저 선택 결과 | 소규모: Command 열 / 공간 변경 수반: WorldTask 승격 | 승격 기준: Region·Tile 변경 또는 Entity 5개 초과 생성 |
 
-`story.*` Command 5종은 StoryAdapter Plugin이 등록한다 (Manifest의 commands, `story.` 프리픽스 강제).
+`story.*` Command 6종은 StoryAdapter Plugin이 등록한다 (Manifest의 commands, `story.` 프리픽스 강제).
+
+### 인물의 퇴장 (2026-08-10 추가)
+
+World는 **"더 이상 이 세계에 없다"만 표현한다.** 죽음인지 단순 퇴장인지 잠시 자리를 비운 것인지의 의미는 backend가 갖는다 — World에 `죽음` 상태를 두면 스토리 상태의 권위가 둘로 갈린다.
+
+backend는 `ENTITY_DESTROYED`를 event-filter 통과 목록으로 받는다. **이 사실을 받지 못하면 다음 장면 `cast`에 그 인물을 다시 실어 보내 유령이 되살아난다.** 단방향(월드→스토리 피드백 없음)으로 정할 경우 이 사실은 backend가 이미 알고 있어야 한다는 전제가 붙는다 — 아래 미결 #2와 연결된다.
 
 ### characterId 체계 (2026-08-02 확인 완료)
 

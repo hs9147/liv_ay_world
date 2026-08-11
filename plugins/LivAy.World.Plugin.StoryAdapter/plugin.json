@@ -16,7 +16,8 @@
     "story.apply_state_delta",
     "story.set_progress",
     "story.set_flag",
-    "story.merge_character"
+    "story.merge_character",
+    "story.exit_scene"
   ],
   "events": [
     "story.SCENE_ENTERED",

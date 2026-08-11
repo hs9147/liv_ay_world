@@ -59,6 +59,15 @@ namespace LivAy.World.Plugin.StoryAdapter
     /// 병합한다(game_service의 _merge_char_state). World도 같이 옮기지 않으면
     /// 한 인물에 엔티티가 둘 생기고 temp 쪽이 고아로 남는다.
     /// </summary>
+    /// <summary>
+    /// 인물이 월드에서 빠진다. <b>죽음인지 단순 퇴장인지의 의미는 backend가 갖는다</b> —
+    /// World는 "더 이상 이 세계에 없다"만 표현한다.
+    /// </summary>
+    public sealed class ExitScenePayload
+    {
+        public string CharacterId = "";
+    }
+
     public sealed class MergeCharacterPayload
     {
         public string TempCharacterId = "";
@@ -83,6 +92,7 @@ namespace LivAy.World.Plugin.StoryAdapter
         public const string SetProgress = "story.set_progress";
         public const string SetFlag = "story.set_flag";
         public const string MergeCharacter = "story.merge_character";
+        public const string ExitScene = "story.exit_scene";
         public const string SceneEnteredEvent = "story.SCENE_ENTERED";
         public const string StateChangedEvent = "story.STATE_CHANGED";
         public const string CharacterMergedEvent = "story.CHARACTER_MERGED";
@@ -125,6 +135,13 @@ namespace LivAy.World.Plugin.StoryAdapter
             r.AddCommand(new CommandDescriptor(SetFlag, ValidateFlag, ExecuteFlag,
                 requiredPermissions: write));
             r.AddCommand(new CommandDescriptor(MergeCharacter, ValidateMerge, ExecuteMerge,
+                requiredPermissions: new[]
+                {
+                    PluginPermission.WorldWrite,
+                    PluginPermission.EntityDestroy,
+                    PluginPermission.EventEmit,
+                }));
+            r.AddCommand(new CommandDescriptor(ExitScene, ValidateExit, ExecuteExit,
                 requiredPermissions: new[]
                 {
                     PluginPermission.WorldWrite,
@@ -291,6 +308,30 @@ namespace LivAy.World.Plugin.StoryAdapter
             if (FindCharacter(ctx.World, p.TempCharacterId) == null)
                 return (StoryErrors.UnknownCharacter, $"등장하지 않은 임시 캐릭터: {p.TempCharacterId}");
             return null;
+        }
+
+        // ── story.exit_scene ──
+
+        private static (string, string)? ValidateExit(CommandContext ctx, object payload)
+        {
+            if (!(payload is ExitScenePayload p) || string.IsNullOrEmpty(p.CharacterId))
+                return (ErrorCodes.InvalidArgs, "payload must be ExitScenePayload");
+            if (FindCharacter(ctx.World, p.CharacterId) == null)
+                return (ErrorCodes.EntityNotFound, $"등장하지 않은 인물: {p.CharacterId}");
+            return null;
+        }
+
+        private static void ExecuteExit(CommandContext ctx, object payload, CommandResult result)
+        {
+            var p = (ExitScenePayload)payload;
+            var entity = FindCharacter(ctx.World, p.CharacterId)!.Value;
+
+            ctx.World.Components.RemoveAll(entity);
+            ctx.World.Entities.Destroy(entity);
+            ctx.World.Globals.Remove(CastKeyPrefix + p.CharacterId);
+            // ENTITY_DESTROYED는 event-filter의 통과 목록에 있다 — backend가 이 사실을
+            // 받아야 다음 장면에서 이 인물을 다시 등장시키지 않는다.
+            ctx.Events.Emit(CoreEvents.EntityDestroyed, entity);
         }
 
         private static void ExecuteMerge(CommandContext ctx, object payload, CommandResult result)

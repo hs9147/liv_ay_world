@@ -38,6 +38,10 @@ namespace LivAy.World.Plugin.StoryAdapter
         public List<SceneStateDelta> StateDeltas = new List<SceneStateDelta>();
         public List<(string EventId, int Value)> Progress = new List<(string, int)>();
         public List<(string FlagId, bool Value)> Flags = new List<(string, bool)>();
+
+        /// <summary>월드에서 빠지는 인물. 마지막에 적용된다 — 떠나는 인물도 이 장면의
+        /// 상태 변화를 먼저 받아야 한다.</summary>
+        public List<string> Exits = new List<string>();
     }
 
     public sealed class SceneApplyResult
@@ -46,6 +50,7 @@ namespace LivAy.World.Plugin.StoryAdapter
         public bool Applied;
         public int CommandsIssued;
         public List<string> SpawnedEntities = new List<string>();
+        public List<string> ExitedCharacters = new List<string>();
         public List<string> Warnings = new List<string>();
         public string? ErrorCode;
     }
@@ -147,6 +152,18 @@ namespace LivAy.World.Plugin.StoryAdapter
                     new SetFlagPayload { FlagId = flagId, Value = value });
                 if (outcome.Status != CommandStatus.Success)
                     result.Warnings.Add($"flag {flagId} 거절: {outcome.ErrorCode}");
+            }
+
+            // 4) 퇴장 — 가장 마지막이다. 떠나는 인물도 이 장면의 상태 변화를 먼저
+            //    받아야 하고(마지막 감정이 기록된다), 그 뒤에 월드에서 빠진다.
+            foreach (var characterId in payload.Exits)
+            {
+                var outcome = Issue(StoryAdapterPlugin.ExitScene,
+                    new ExitScenePayload { CharacterId = characterId });
+                if (outcome.Status != CommandStatus.Success)
+                    result.Warnings.Add($"exit {characterId} 거절: {outcome.ErrorCode}");
+                else
+                    result.ExitedCharacters.Add(characterId);
             }
 
             result.Applied = true;

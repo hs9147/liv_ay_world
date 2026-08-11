@@ -139,6 +139,11 @@
       },
       "description": "사건 플래그 → Globals['story.flag.{flagId}']"
     },
+    "exits": {
+      "type": "array",
+      "description": "이 장면에서 월드를 떠나는 인물 → story.exit_scene. 가장 마지막에 적용되므로 떠나는 인물도 이 장면의 stateDeltas를 먼저 받는다. World는 '더 이상 이 세계에 없다'만 표현하며, 죽음인지 단순 퇴장인지의 의미는 backend가 갖는다.",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "charLinks": {
       "type": "array",
       "description": "backend char_links (temp→real 캐릭터 병합). cast 배치보다 먼저 적용된다.",
