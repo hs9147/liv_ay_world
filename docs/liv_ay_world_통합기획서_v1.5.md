@@ -26,6 +26,8 @@
 | 제품·저장소명 | `liv_ay_world` |
 | 문서 내 통칭 | liv_ay_world (구 문서의 "World OS", "Sandbox"는 모두 이것을 가리킴) |
 | 코드 네임스페이스 | `LivAy.World.*` |
+| `world` 용어 | **같은 세계관을 가리키는 공통 접두어다** (2026-08-10 확정). studio의 `world` 노드(세계관 설정·용어집)와 본 저장소의 `WorldSpec`(공간 구현)은 **하나의 세계관에 대한 다른 정보 면**이며, 접두어 공유가 그 관계를 드러낸다. 이름을 갈라 링크를 끊지 않는다 |
+| `WorldSpec.worldId` | studio `world` 노드의 식별자와 **같은 값**을 담는 자리로 예약. 연계 시점에 studio 값으로 대체·매핑한다 |
 | 구현 위치 | 본 저장소 (`liv_ay_world`) — §12 참고 |
 
 `liv_ay_runtime` 저장소는 **보드게임 GameDefinition 실행용**으로 예약되어 있으며 (liv_ay_contract README 참조), liv_ay_world 구현을 두지 않는다.
