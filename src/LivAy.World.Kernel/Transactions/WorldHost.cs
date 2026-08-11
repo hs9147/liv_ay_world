@@ -18,11 +18,24 @@ namespace LivAy.World.Kernel.Transactions
         public KernelRuntime Staging { get; }
         public string SnapshotIdBefore { get; }
 
-        internal TransactionHandle(string txId, KernelRuntime staging, string snapshotIdBefore)
+        /// <summary>
+        /// Begin 시점 부모 Command Log의 길이 = 분기점. 분기 세계는 여기까지만 승계한다.
+        /// 부모가 편집 중에도 진행하므로, 현재 길이를 쓰면 분기 이후 부모의 Command가
+        /// 자식 로그에 섞여 Replay가 자식 세계를 재현하지 못한다.
+        /// </summary>
+        internal int ParentLogCutoff { get; }
+
+        /// <summary>분기 발행 전용 — 원자 교체(Commit)를 허용하지 않는다.</summary>
+        internal bool BranchOnly { get; }
+
+        internal TransactionHandle(string txId, KernelRuntime staging, string snapshotIdBefore,
+            int parentLogCutoff, bool branchOnly)
         {
             TxId = txId;
             Staging = staging;
             SnapshotIdBefore = snapshotIdBefore;
+            ParentLogCutoff = parentLogCutoff;
+            BranchOnly = branchOnly;
         }
     }
 
@@ -51,6 +64,22 @@ namespace LivAy.World.Kernel.Transactions
         public string? ErrorCode;
         public ChangeSet? Changes;
         public ValidationReport? Validation;
+    }
+
+    /// <summary>
+    /// 편집을 새 세계로 발행한 결과 (R-5 — "편집으로 세계가 증가한다").
+    /// 부모는 그대로 살아 있으므로 ChangeSet 차분이 없다 — 자식은 차분이 아니라 세계다.
+    /// </summary>
+    public sealed class BranchResult
+    {
+        public bool Published;
+        public string? ErrorCode;
+        public ValidationReport? Validation;
+        /// <summary>발행된 세계. 소유·목록화는 호출자(Control Plane) 소관이다.</summary>
+        public WorldHost? Branch;
+        /// <summary>분기점 = 부모의 Begin 시점 스냅샷 ID.</summary>
+        public string ParentSnapshotId = "";
+        public string BranchSnapshotId = "";
     }
 
     /// <summary>
@@ -165,6 +194,19 @@ namespace LivAy.World.Kernel.Transactions
         {
             if (Mode != WorldMode.Edit)
                 return new TxBeginResult { Ok = false, ErrorCode = ErrorCodes.EditModeRequired };
+            return BeginCore(branchOnly: false);
+        }
+
+        /// <summary>
+        /// 분기 발행 전용 Transaction. <b>Edit 모드를 요구하지 않는다</b> — 부모는 Play를
+        /// 유지하고 계속 Tick하므로 그 안의 비아토레는 편집 중에도 여행을 계속한다 (R-5).
+        /// 원자 교체(<see cref="Commit"/>)는 이 Transaction에 허용되지 않는다: 부모가 분기
+        /// 이후 진행했으므로 교체하면 그 진행이 사라진다.
+        /// </summary>
+        public TxBeginResult BeginBranch() => BeginCore(branchOnly: true);
+
+        private TxBeginResult BeginCore(bool branchOnly)
+        {
             if (ActiveTx != null)
                 return new TxBeginResult { Ok = false, ErrorCode = ErrorCodes.TxAlreadyActive };
 
@@ -180,7 +222,9 @@ namespace LivAy.World.Kernel.Transactions
             var tx = new TransactionHandle(
                 $"tx_{++_txCounter}",
                 staging,
-                $"snap_{Live.World.Tick}_{liveHash:x8}");
+                $"snap_{Live.World.Tick}_{liveHash:x8}",
+                Live.Bus.ExecutedLog.Count,
+                branchOnly);
             ActiveTx = tx;
             return new TxBeginResult { Ok = true, Tx = tx };
         }
@@ -189,6 +233,8 @@ namespace LivAy.World.Kernel.Transactions
         {
             if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
                 return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxNotFound };
+            if (tx.BranchOnly)
+                return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxBranchOnly };
 
             // 1) Commit 전 최종 Validation (error 있으면 거절 — Tx는 유지, Harness가 rollback/replan 결정)
             var report = tx.Staging.Validation.Run(tx.Staging.World,
@@ -224,6 +270,49 @@ namespace LivAy.World.Kernel.Transactions
             _view?.OnChangeSetApplied(View.ViewProjector.ChangeSet(Live.World, changes));
 
             return new CommitResult { Committed = true, Changes = changes, Validation = report };
+        }
+
+        /// <summary>
+        /// 편집을 <b>새 세계로 발행</b>한다 (R-5). Commit과 달리 부모를 덮어쓰지 않는다 —
+        /// <c>Live</c>·Mode·View 모두 그대로이고, 부모에 있는 비아토레는 계속 여행한다.
+        /// 발행된 세계의 소유·목록화·이동 허용은 호출자(Control Plane) 소관이다.
+        /// </summary>
+        public BranchResult PublishAsBranch(TransactionHandle tx)
+        {
+            if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
+                return new BranchResult { Published = false, ErrorCode = ErrorCodes.TxNotFound };
+
+            var report = tx.Staging.Validation.Run(tx.Staging.World,
+                ValidationScope.World, ValidationScope.Navigation);
+            if (!report.Passed)
+                return new BranchResult
+                {
+                    Published = false,
+                    ErrorCode = ErrorCodes.ValidationFailed,
+                    Validation = report,
+                };
+
+            // Plugin은 아래 WorldHost 생성자가 적재한다 (이중 적재 금지)
+            var branchRuntime = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);
+
+            // 분기점까지의 부모 이력 + 편집 이력. 분기 이후 부모의 Command는 자식 것이 아니다.
+            var inherited = new List<CommandEnvelope>(tx.ParentLogCutoff);
+            for (int i = 0; i < tx.ParentLogCutoff; i++)
+                inherited.Add(Live.Bus.ExecutedLog[i]);
+            branchRuntime.Bus.ImportExecutedLog(inherited);
+            branchRuntime.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
+
+            ActiveTx = null;   // 부모는 무변경 — Live·_validation·_view 손대지 않는다
+
+            return new BranchResult
+            {
+                Published = true,
+                Validation = report,
+                Branch = new WorldHost(branchRuntime, _plugins),
+                ParentSnapshotId = tx.SnapshotIdBefore,
+                BranchSnapshotId =
+                    $"snap_{tx.Staging.World.Tick}_{tx.Staging.World.ComputeStateHash():x8}",
+            };
         }
 
         public bool Rollback(TransactionHandle tx)

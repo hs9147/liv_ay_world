@@ -59,6 +59,7 @@ public static class Program
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
         ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
+        ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
@@ -426,6 +427,88 @@ public static class Program
         True(commit.Committed, $"commit: {commit.ErrorCode}");
         Eq(tickBefore + 2, host.Live.World.Tick, "커밋 후 Tick은 staging 진행분만 반영한다");
     }
+
+    /// <summary>
+    /// "편집으로 세계가 증가한다. 여행 중인 비아토레는 이전 세계에 그대로 있다."
+    /// 부모는 편집 중에도 Play를 유지하며 진행하고, 발행 후에도 살아 있어야 한다.
+    /// </summary>
+    private static void BranchPublish()
+    {
+        var host = CreateHost();
+        var user = new ExecScope(new ActorRef(ActorKind.User, "viatore"), "trace-v");
+        var agent = AgentScope();
+
+        // 세계 A — 비아토레가 (2,2)에서 (10,2)로 여행 중
+        var viatore = host.Live.Bus.Execute(SpawnCmd("v", 2, 2), user).CreatedEntities[0];
+        host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "m", Type = CoreCommands.MoveEntity, Source = user.Actor,
+            Payload = new MoveEntityPayload { Entity = viatore, Target = new GridPos(10, 2) },
+        }, user);
+        host.RunTick();
+        int parentLogAtBegin = host.Live.Bus.ExecutedLog.Count;
+
+        // 편집은 Edit 모드를 요구하지 않는다 — 부모는 Play를 유지한다
+        var begin = host.BeginBranch();
+        True(begin.Ok, $"branch begin: {begin.ErrorCode}");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, host.Mode, "부모는 Play를 유지한다");
+        var tx = begin.Tx!;
+
+        // 부모는 편집 중에도 진행한다 — 비아토레의 여행이 이어진다
+        host.RunTick();
+        host.RunTick();
+        Eq(3L, host.Live.World.Tick, "편집 중 부모 Tick 진행");
+        Eq(new GridPos(5, 2), PosOf(host.Live.World, viatore), "비아토레는 A에서 계속 여행한다");
+        Eq(new GridPos(3, 2), PosOf(tx.Staging.World, viatore),
+            "B의 사본은 분기 시점에 멈춰 있다");
+
+        // 부모에 분기 이후 Command를 하나 더 — 자식 로그에 섞이면 안 된다
+        host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "after-branch", Type = CoreCommands.SetGlobal, Source = user.Actor,
+            Payload = new SetGlobalPayload { Key = "story.flag.parent_only", Value = "true" },
+        }, user);
+
+        // 편집: B에 건물 하나
+        tx.Staging.Bus.Execute(SpawnCmd("built", 5, 5), agent);
+        ulong branchHash = tx.Staging.World.ComputeStateHash();
+
+        // 원자 교체는 이 Transaction에 허용되지 않는다 — 부모의 진행이 사라진다
+        Eq(ErrorCodes.TxBranchOnly, host.Commit(tx).ErrorCode, "분기 Tx에 Commit 거절");
+
+        long parentTick = host.Live.World.Tick;
+        ulong parentHash = host.Live.World.ComputeStateHash();
+        var pub = host.PublishAsBranch(tx);
+
+        True(pub.Published, $"publish: {pub.ErrorCode}");
+        True(host.ActiveTx == null, "발행 후 Tx 종료");
+
+        // 부모는 그대로 살아 있다
+        Eq(parentTick, host.Live.World.Tick, "부모 Tick 무변경");
+        Eq(parentHash, host.Live.World.ComputeStateHash(), "부모 상태 무변경");
+        Eq(new GridPos(5, 2), PosOf(host.Live.World, viatore), "비아토레는 A에 그대로 있다");
+
+        // 자식은 별개의 세계다
+        var branch = pub.Branch!;
+        True(!ReferenceEquals(branch, host), "자식은 별개 Host");
+        Eq(branchHash, branch.Live.World.ComputeStateHash(), "자식 = 편집된 세계");
+        Eq(LivAy.World.Kernel.Transactions.WorldMode.Play, branch.Mode, "발행된 세계는 Play로 시작한다");
+        Eq(pub.ParentSnapshotId, tx.SnapshotIdBefore, "분기점 기록");
+
+        // 로그 절단 — 분기 이후 부모의 Command는 자식 것이 아니다
+        var branchLog = branch.Live.Bus.ExecutedLog;
+        Eq(parentLogAtBegin + 1, branchLog.Count, "자식 로그 = 분기점까지 + 편집분");
+        True(!branchLog.Any(c => c.CommandId == "after-branch"),
+            "분기 이후 부모 Command는 자식 로그에 없다");
+
+        // 자식도 온전한 세계다 — 진행하고, 다시 분기할 수 있다
+        branch.RunTick();
+        True(branch.Live.World.Tick > 0, "자식 Tick 진행");
+        True(branch.BeginBranch().Ok, "자식에서 다시 분기");
+    }
+
+    private static GridPos PosOf(WorldState w, EntityId e) =>
+        w.Components.Store<GridPosition>().Get(e).Value;
 
     private static void TxAgentWriteGate()
     {

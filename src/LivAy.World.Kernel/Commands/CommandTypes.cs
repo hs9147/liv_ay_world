@@ -57,6 +57,7 @@ namespace LivAy.World.Kernel.Commands
         public const string TxNotFound = "TX_NOT_FOUND";
         public const string TxAlreadyActive = "TX_ALREADY_ACTIVE";
         public const string EditModeRequired = "EDIT_MODE_REQUIRED";
+        public const string TxBranchOnly = "TX_BRANCH_ONLY";
         public const string WorldInEditMode = "WORLD_IN_EDIT_MODE";
         public const string ValidationFailed = "VALIDATION_FAILED";
         public const string UnknownTool = "UNKNOWN_TOOL";

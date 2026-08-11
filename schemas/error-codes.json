@@ -86,6 +86,13 @@
       "description": "Play 모드에서 Agent 쓰기 시도 (ADR-016)"
     },
     {
+      "code": "TX_BRANCH_ONLY",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "분기 발행 전용 Transaction에 원자 교체(Commit) 시도 (R-5)"
+    },
+    {
       "code": "PERMISSION_DENIED",
       "retryable": false,
       "replannable": false,
