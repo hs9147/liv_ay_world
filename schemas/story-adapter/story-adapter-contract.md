@@ -33,6 +33,14 @@
 
 `story.*` Command 6종은 StoryAdapter Plugin이 등록한다 (Manifest의 commands, `story.` 프리픽스 강제).
 
+### Edit 모드 중에는 장면을 적용하지 않는다 (2026-08-10 확정)
+
+앱 셸은 **`SceneApplier.ApplyScene(WorldHost, …)`** 를 쓴다. Edit 모드면 `WORLD_IN_EDIT_MODE`로 거절되므로 **장면을 큐잉했다가 Play 복귀 후 적용한다.**
+
+이유는 유실이다. Edit 모드에서 `Commit`은 Live를 Staging 사본으로 통째 교체하므로, 트랜잭션이 열린 뒤 Live에 적용된 장면은 사라지면서 **Command Log에는 남는다** — 로그를 재생하면 커밋된 월드와 다른 월드가 나온다(성공 기준 6 위반). 실측으로 확인했다: 어머니가 커밋 후 `cottage`, 로그 재생은 `mother_room`이었다.
+
+`KernelRuntime`을 직접 받는 오버로드는 **Staging 안에서** 장면을 적용할 때만 쓴다.
+
 ### 장면의 단위 — 한 장소 × 한 순간 (2026-08-10 확정)
 
 **`ScenePayload` 하나는 한 지역(`regionId`)의 한 순간이다.** 다음 두 가지는 장면을 나눠 보내는 것으로 표현한다. 별도 기능이 아니다 — [6~7회차] 장면 4개로 실증했다.

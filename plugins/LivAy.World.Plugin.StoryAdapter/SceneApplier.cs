@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using LivAy.World.Kernel.Bootstrap;
+using LivAy.World.Kernel.Transactions;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Math;
 
@@ -64,6 +65,36 @@ namespace LivAy.World.Plugin.StoryAdapter
     /// </summary>
     public static class SceneApplier
     {
+        /// <summary>
+        /// <b>앱 셸의 정식 진입점.</b> Edit 모드 중에는 거절한다.
+        ///
+        /// 거절하는 이유: Edit 모드에서 Commit은 Live를 Staging 사본으로 <b>통째 교체</b>한다
+        /// (WorldHost.Commit). 트랜잭션이 열린 뒤 Live에 적용된 장면은 그 교체로 사라지는데
+        /// Command Log에는 남는다 — 로그를 재생하면 커밋된 월드와 다른 월드가 나온다
+        /// (성공 기준 6 위반). 실측으로 확인했다: 어머니가 커밋 후 cottage, 로그 재생은
+        /// mother_room이었다.
+        ///
+        /// 따라서 앱 셸은 Edit 모드가 끝날 때까지 장면을 <b>큐잉해야 한다.</b>
+        /// </summary>
+        public static SceneApplyResult ApplyScene(WorldHost host, ScenePayload payload,
+            ExecScope scope)
+        {
+            if (host.Mode == WorldMode.Edit)
+                return new SceneApplyResult
+                {
+                    SceneId = payload.SceneId,
+                    Applied = false,
+                    ErrorCode = ErrorCodes.WorldInEditMode,
+                    Warnings = { "Edit 모드 중에는 장면을 적용하지 않는다 — 앱 셸이 큐잉한다" },
+                };
+            return ApplyScene(host.Live, payload, scope);
+        }
+
+        /// <summary>
+        /// 런타임을 직접 지정하는 경로. <b>Staging(Transaction) 안에서 장면을 적용할 때</b>
+        /// 쓴다 — 그때는 교체 대상이 그 Staging 자신이므로 위 문제가 없다.
+        /// Live에 직접 쓰려면 위 WorldHost 오버로드를 쓴다.
+        /// </summary>
         public static SceneApplyResult ApplyScene(KernelRuntime runtime, ScenePayload payload,
             ExecScope scope)
         {

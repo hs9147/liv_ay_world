@@ -57,6 +57,7 @@ public static class Program
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
+        ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
     };
 
     public static int Main()
@@ -1809,6 +1810,111 @@ public static class Program
         Eq("heaven", RegionOf("char_father"), "헤븐");
         Eq("mother_room", RegionOf("char_mother"), "어머니의 방");
         Eq("audience_hall", RegionOf("char_el"), "알현실");
+    }
+
+    /// <summary>
+    /// [12회차] — 도미너스가 세계에 개입(스마트폰 지급·기능 변경)하는 동안 서사는 계속
+    /// 진행된다. <b>두 입력 경로가 한 세계에서 만나는지</b>를 재는 것이 목적이다.
+    ///
+    /// 창조자 경로 = Edit 모드 + Transaction + Staging (D-06)
+    /// 서사 경로   = 앱 셸이 ScenePayload를 Command로 변환해 Live에 직접 발행
+    ///
+    /// 측정 결과는 docs/설정_대비_런타임_분석.md §7에 기록한다.
+    /// </summary>
+    private static void NarrativeCreatorVsStory()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        var plugin = new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin();
+        // WorldHost가 플러그인을 로드한다 — Commit 승격 시 재적용을 위해 소유해야 한다
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt, plugin);
+        var shell = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-shell");
+        var creator = new ExecScope(new ActorRef(ActorKind.AiAgent, "dominus"), "trace-creator");
+
+        // 앱 셸의 정식 진입점 — WorldHost를 받는 오버로드가 모드를 검사한다
+        LivAy.World.Plugin.StoryAdapter.SceneApplyResult Play(string file) =>
+            LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+                host, LoadScene(Path.Combine(root, dir + file)), shell);
+
+        string RegionOf(string characterId)
+        {
+            foreach (var kv in host.Live.World.Components
+                         .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return host.Live.World.Components.Store<GridPosition>().Get(kv.Key).RegionId;
+            return "(없음)";
+        }
+
+        Play("s01-the-name.scene.json");
+        Eq("cottage", RegionOf("char_mother"), "어머니는 오두막에 있다");
+
+        // ── 창조자가 개입한다: Edit 모드 → Staging에서 스마트폰 지급 ──
+        host.EnterEditMode();
+        var begin = host.Begin();
+        True(begin.Ok, $"트랜잭션 시작: {begin.ErrorCode}");
+
+        var phone = begin.Tx!.Staging.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "gift_phone",
+            Type = CoreCommands.SpawnEntity,
+            Source = creator.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "cottage", Pos = new GridPos(1, 1),
+                Components =
+                {
+                    new VisualRef { AssetId = "item.smartphone" },
+                    new Tags { Values = { "item", "phone" } },
+                    // 소지 관계 — Ownership이 이 자리를 맡는다 (지금까지 소비자가 없던 컴포넌트)
+                    new Ownership { OwnerType = "character", OwnerId = "char_el" },
+                },
+            },
+        }, creator);
+        Eq(CommandStatus.Success, phone.Status, $"스마트폰 지급: {phone.ErrorCode}");
+
+        // ── 그 사이 서사가 들어오면? ──
+        // 예전에는 그대로 Live에 적용됐고, Commit이 Live를 Staging 사본으로 통째 교체하면서
+        // 사라졌다. 로그에는 남아 재생 시 커밋된 월드와 갈라졌다 (성공 기준 6 위반).
+        var duringEdit = Play("s03-mother-room.scene.json");
+        True(!duringEdit.Applied && duringEdit.ErrorCode == ErrorCodes.WorldInEditMode,
+            "Edit 모드 중 장면은 거절된다 — 앱 셸이 큐잉해야 한다");
+        Eq("cottage", RegionOf("char_mother"), "거절됐으므로 Live는 그대로다");
+
+        var commit = host.Commit(begin.Tx!);
+        True(commit.Committed, $"커밋: {commit.ErrorCode}");
+
+        // ── 측정 ──
+        var phones = host.Live.World.Components.Store<Ownership>().Ordered().ToList();
+        Eq(1, phones.Count, "창조자의 변경은 살아남는다");
+        Eq("char_el", phones[0].Value.OwnerId, "소지자가 기록된다");
+
+        // ── 큐잉했던 장면을 Play 복귀 후 적용한다 — 이제 유실되지 않는다 ──
+        var back = host.EnterPlayMode();
+        True(back.Ok, $"Play 복귀: {back.ErrorCode}");
+        var queued = Play("s03-mother-room.scene.json");
+        True(queued.Applied, "큐잉했던 장면이 이제 적용된다");
+        string motherAfter = RegionOf("char_mother");
+        Eq("mother_room", motherAfter, "서사의 변경이 살아남는다");
+
+        // Command Log와 월드 상태가 어긋나는지 — Replay 재현성(성공 기준 6)의 문제다.
+        // 같은 Spec에서 새 월드를 만들어 로그를 그대로 재생하고 결과를 비교한다.
+        var replay = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        replay.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        foreach (var cmd in host.Live.Bus.ExecutedLog)
+            replay.Bus.Execute(cmd, shell);
+
+        string ReplayRegionOf(string characterId)
+        {
+            foreach (var kv in replay.World.Components
+                         .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return replay.World.Components.Store<GridPosition>().Get(kv.Key).RegionId;
+            return "(없음)";
+        }
+
+        Eq(motherAfter, ReplayRegionOf("char_mother"),
+            "Command Log 재생이 커밋된 월드와 일치한다 (성공 기준 6)");
     }
 
     private static object FindNarrative(LivAy.World.Kernel.Bootstrap.KernelRuntime rt, string characterId)
