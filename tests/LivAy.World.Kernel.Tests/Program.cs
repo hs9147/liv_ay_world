@@ -59,6 +59,7 @@ public static class Program
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
         ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
+        ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
     public static int Main()
@@ -393,6 +394,37 @@ public static class Program
 
         host.Rollback(begin.Tx!);
         True(host.EnterPlayMode().Ok, "play after rollback");
+    }
+
+    /// <summary>
+    /// Edit 모드에서 Tick이 Live를 진행시키면 Commit의 원자 교체가 그 진행을 되감는다.
+    /// 아무것도 실패하지 않고 흘러간 시간만 사라지는 종류이므로 여기서 고정한다.
+    /// </summary>
+    private static void EditModeHaltsTick()
+    {
+        var host = CreateHost();
+        var view = new FakeView();
+        host.AttachView(view);
+        host.SubmitPlayCommand(SpawnCmd("t1", 2, 2),
+            new ExecScope(new ActorRef(ActorKind.User, "u"), "trace-halt"));
+        host.RunTick();
+
+        long tickBefore = host.Live.World.Tick;
+        int pushesBefore = view.Ticks.Count;
+
+        host.EnterEditMode();
+        var tx = host.Begin().Tx!;
+        host.RunTick();
+        host.RunTick();
+
+        Eq(tickBefore, host.Live.World.Tick, "edit 모드 Tick은 Live를 진행시키지 않는다");
+        Eq(pushesBefore, view.Ticks.Count, "정지된 Tick은 View에 푸시되지 않는다");
+
+        // Staging은 정상 진행한다 — 멈추는 것은 Live뿐이다 (Fast Simulation)
+        tx.Staging.Simulator.RunTicks(2);
+        var commit = host.Commit(tx);
+        True(commit.Committed, $"commit: {commit.ErrorCode}");
+        Eq(tickBefore + 2, host.Live.World.Tick, "커밋 후 Tick은 staging 진행분만 반영한다");
     }
 
     private static void TxAgentWriteGate()

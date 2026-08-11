@@ -105,9 +105,16 @@ namespace LivAy.World.Kernel.Transactions
 
         public void DetachView() => _view = null;
 
-        /// <summary>Play 모드 Tick 1회 실행 후 신규 이벤트를 View에 푸시한다.</summary>
+        /// <summary>
+        /// Play 모드 Tick 1회 실행 후 신규 이벤트를 View에 푸시한다.
+        /// Edit 모드에서는 세계가 멈추므로 아무 일도 하지 않는다 — Live를 진행시키면
+        /// Commit의 원자 교체(<c>Live = promoted</c>)가 그 진행을 되감는다.
+        /// </summary>
         public void RunTick()
         {
+            if (Mode == WorldMode.Edit)
+                return;
+
             Live.Simulator.RunTick();
             if (_view == null)
                 return;
