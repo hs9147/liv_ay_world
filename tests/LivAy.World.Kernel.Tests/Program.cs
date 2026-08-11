@@ -56,6 +56,7 @@ public static class Program
         ("Story: Event 필터 분류", StoryEventFilter),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
+        ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
     };
 
     public static int Main()
@@ -1724,6 +1725,99 @@ public static class Program
         True(rt.World.Events.All().Any(e => e.Seq > beforeSeq
                 && e.Type == LivAy.World.Kernel.Events.CoreEvents.EntityDestroyed),
             "ENTITY_DESTROYED가 backend 통과 목록으로 나간다");
+    }
+
+    /// <summary>
+    /// [6~7회차] — 헤븐·알현실·어머니의 방에서 <b>동시에</b> 일이 벌어지고, 어머니 방
+    /// 장면은 순서가 핵심이다(노크 → 버팀 → 입실). 이 두 가지가 현재 계약으로 표현되는지
+    /// 재는 것이 목적이다.
+    ///
+    /// 측정 결과는 docs/설정_대비_런타임_분석.md §6에 기록한다.
+    /// </summary>
+    private static void NarrativeMultiRegionH830512()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-narrative");
+
+        void Play(string file)
+        {
+            var applied = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+                rt, LoadScene(Path.Combine(root, dir + file)), scope);
+            True(applied.Applied && applied.ErrorCode == null,
+                $"{file}: {applied.ErrorCode} {string.Join(";", applied.Warnings)}");
+        }
+
+        string RegionOf(string characterId)
+        {
+            var narratives = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>();
+            foreach (var kv in narratives.Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return rt.World.Components.Store<GridPosition>().Get(kv.Key).RegionId;
+            return "(없음)";
+        }
+
+        Play("s01-the-name.scene.json");        // 오두막 — 아버지 퇴장
+        long beforeMove = rt.World.EventSeq;
+        Play("s02-audience.scene.json");        // 알현실 — 남매가 옮겨간다
+
+        // G-3 측정: 지역 간 "이동"이 서사에서 무엇인가
+        // 서사의 이동은 대개 끌려가거나 초대받는 것 — 경로탐색이 아니라 배치다.
+        // 재배치만으로 표현되고 REGION_EXITED/ENTERED가 그대로 나간다.
+        Eq("audience_hall", RegionOf("char_roy"), "로이가 알현실로 옮겨졌다");
+        Eq("audience_hall", RegionOf("char_el"), "엘도 함께");
+        var moves = rt.World.Events.All().Where(e => e.Seq > beforeMove).ToList();
+        True(moves.Any(e => e.Type == LivAy.World.Kernel.Events.CoreEvents.RegionExited
+                            && e.GetData("regionId") == "cottage"),
+            "오두막을 떠난 사실이 발행된다");
+        True(moves.Any(e => e.Type == LivAy.World.Kernel.Events.CoreEvents.RegionEntered
+                            && e.GetData("regionId") == "audience_hall"),
+            "알현실에 들어온 사실이 발행된다");
+
+        Play("s03-mother-room.scene.json");     // 어머니의 방 — 감금
+        // 다지역 동시 상태: 어머니와 남매가 서로 다른 곳에 있다
+        Eq("mother_room", RegionOf("char_mother"), "어머니는 다른 방에 있다");
+        Eq("audience_hall", RegionOf("char_roy"), "남매는 알현실에 그대로");
+
+        // G-4 측정: 장면 안의 순서
+        // 노크 → 버팀 → 입실을 s03/s04 두 장면으로 쪼개면 그대로 표현된다.
+        long beforePontius = rt.World.EventSeq;
+        Play("s04-mother-room-pontius.scene.json");
+        Eq("mother_room", RegionOf("char_pontius"), "폰티우스가 방으로 들어온다");
+        True(rt.World.Events.All().Any(e => e.Seq > beforePontius
+                && e.Type == LivAy.World.Kernel.Events.CoreEvents.RegionEntered
+                && e.GetData("regionId") == "mother_room"),
+            "입실이 별도 사건으로 발행된다 — 순서는 장면 분할로 표현된다");
+        Eq(100, ((LivAy.World.Plugin.StoryAdapter.NarrativeState)
+                 FindNarrative(rt, "char_mother")).Anger, "어머니의 분노가 최고조");
+
+        // G-6 측정: 퇴장한 인물의 재등장
+        // 아버지는 s01에서 월드를 떠났다. 헤븐에 다시 등장시키면 새 엔티티가 되고
+        // 이전 관계·감정은 남아 있지 않다 — World는 퇴장과 함께 잊는다.
+        Play("s05-heaven.scene.json");
+        Eq("heaven", RegionOf("char_father"), "스티브가 헤븐에 있다");
+        var father = (LivAy.World.Plugin.StoryAdapter.NarrativeState)FindNarrative(rt, "char_father");
+        Eq(80, father.Joy, "backend가 다시 실어 보낸 값은 반영된다");
+        Eq(0, father.Affinity.Count,
+            "이전 관계는 남아 있지 않다 — 퇴장은 곧 망각이다 (G-6)");
+
+        // 최종 배치 — 9인이 4개 지역에 흩어져 있다.
+        // s01 7인(아버지 퇴장 → 6) + s02 왕 + s04 폰티우스 + s05 아버지 재등장(새 엔티티) = 9
+        Eq(9, rt.World.Entities.AliveCount, "누적 등장 인물 수");
+        Eq("heaven", RegionOf("char_father"), "헤븐");
+        Eq("mother_room", RegionOf("char_mother"), "어머니의 방");
+        Eq("audience_hall", RegionOf("char_el"), "알현실");
+    }
+
+    private static object FindNarrative(LivAy.World.Kernel.Bootstrap.KernelRuntime rt, string characterId)
+    {
+        foreach (var kv in rt.World.Components
+                     .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Ordered())
+            if (kv.Value.CharacterId == characterId)
+                return kv.Value;
+        throw new Exception($"등장하지 않은 인물: {characterId}");
     }
 
     /// <summary>

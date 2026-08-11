@@ -9,15 +9,101 @@
       "id": "cottage",
       "width": 12,
       "height": 10,
-      "blocked": [[0, 4], [1, 4], [2, 4], [4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4], [10, 4], [11, 4]],
-      "spawnPoints": [{ "x": 3, "y": 4 }],
-      "adjacentRegions": ["yard"]
+      "blocked": [
+        [
+          0,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          8,
+          4
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          10,
+          4
+        ],
+        [
+          11,
+          4
+        ]
+      ],
+      "spawnPoints": [
+        {
+          "x": 3,
+          "y": 4
+        }
+      ],
+      "adjacentRegions": [
+        "yard"
+      ]
     },
     {
       "id": "yard",
       "width": 12,
       "height": 6,
-      "adjacentRegions": ["cottage"]
+      "adjacentRegions": [
+        "cottage",
+        "mansion"
+      ]
+    },
+    {
+      "id": "audience_hall",
+      "width": 16,
+      "height": 12,
+      "adjacentRegions": [
+        "mansion"
+      ]
+    },
+    {
+      "id": "mansion",
+      "width": 16,
+      "height": 12,
+      "adjacentRegions": [
+        "audience_hall",
+        "mother_room",
+        "yard"
+      ]
+    },
+    {
+      "id": "mother_room",
+      "width": 8,
+      "height": 8,
+      "adjacentRegions": [
+        "mansion"
+      ]
+    },
+    {
+      "id": "heaven",
+      "width": 8,
+      "height": 8
     }
   ],
   "globals": {

@@ -1,0 +1,15 @@
+{
+  "sceneId": "H-830512_s04_pontius_enters",
+  "regionId": "mother_room",
+  "cast": [
+    { "characterId": "char_mother", "templateId": "character.mother", "spawn": { "x": 3, "y": 3 } },
+    { "characterId": "char_pontius", "templateId": "character.pontius", "spawn": { "x": 3, "y": 6 } },
+    { "characterId": "char_knight_1", "templateId": "character.crusade_knight", "spawn": { "x": 2, "y": 7 } },
+    { "characterId": "char_knight_2", "templateId": "character.crusade_knight", "spawn": { "x": 4, "y": 7 } }
+  ],
+  "stateDeltas": [
+    { "characterId": "char_mother", "emotions": { "joy": 0, "anger": 100, "sorrow": 90, "pleasure": 0 },
+      "hostility": { "char_pontius": 100 } }
+  ],
+  "flags": [{ "flagId": "pontius_revealed", "value": true }]
+}
