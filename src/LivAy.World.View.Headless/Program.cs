@@ -159,10 +159,12 @@ public static class Program
     private static int RunBench(string[] args)
     {
         bool save = Array.IndexOf(args, "--save-baseline") >= 0;
+        // 부하 편차가 큰 머신(CI 컨테이너)은 할당 지표만 기록한다 — 성능가이드라인 §2.7
+        bool allocOnly = Array.IndexOf(args, "--alloc-only") >= 0;
         string path = Path.Combine(FindRepoRoot(), "bench/baseline.json");
         for (int i = 1; i < args.Length - 1; i++)
             if (args[i] == "--baseline") path = args[i + 1];
-        return Bench.Run(save, path);
+        return Bench.Run(save, path, allocOnly);
     }
 
     private static int RunParity(string[] args)
@@ -204,7 +206,7 @@ public static class Program
     {
         Console.WriteLine("livay-world-cli <command>");
         Console.WriteLine("  verify-slice                       수직 슬라이스 검증 (설계서 §14)");
-        Console.WriteLine("  bench [--save-baseline] [--baseline <path>]");
+        Console.WriteLine("  bench [--save-baseline [--alloc-only]] [--baseline <path>]");
         Console.WriteLine("                                     성능 게이트 + 회귀 판정 (§2)");
         Console.WriteLine("  run --world <spec.json> [--ticks N]  WorldSpec 실행");
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");

@@ -1,21 +1,34 @@
 {
-  "description": "\uC131\uB2A5 baseline. \uD68C\uADC0 \uD310\uC815 \uAE30\uC900\uAC12 (\uC131\uB2A5\uAC00\uC774\uB4DC\uB77C\uC778 \u00A72.2). \uAC31\uC2E0\uC740 PR\uC5D0\uC11C \uC0AC\uC720\uC640 \uD568\uAED8 \u2014 \uCE68\uBB35 \uD68C\uADC0 \uAE08\uC9C0.",
-  "recordedOn": "2026-08-12T08:48:10Z",
-  "machine": "Unix / 10 cores",
+  "description": "\uC131\uB2A5 baseline. \uD68C\uADC0 \uD310\uC815 \uAE30\uC900\uAC12 (\uC131\uB2A5\uAC00\uC774\uB4DC\uB77C\uC778 \u00A72.2). \uBA38\uC2E0\uBCC4 \uBE14\uB85D \u2014 \uD310\uC815\uC740 \uAC19\uC740 \uBA38\uC2E0\uC5D0\uC11C\uB9CC (\u00A72.7). \uAC31\uC2E0\uC740 PR\uC5D0\uC11C \uC0AC\uC720\uC640 \uD568\uAED8.",
   "warnRatio": 1.2,
   "failRatio": 1.5,
-  "entries": {
-    "K-1": 0.2398,
-    "K-2": 0.0029,
-    "K-3": 10.3973,
-    "K-4": 22.5187,
-    "K-5": 4.4493,
-    "K-6": 30.1429,
-    "K-7": 83.2952,
-    "K-8": 1.4406,
-    "K-9": 33.7684,
-    "K-10": 11638.72,
-    "K-11": 1118467,
-    "K-12": 6.0035
+  "machines": {
+    "Unix / 10 cores": {
+      "recordedOn": "2026-08-12T08:48:10Z",
+      "scope": "full",
+      "entries": {
+        "K-1": 0.2398,
+        "K-2": 0.0029,
+        "K-3": 10.3973,
+        "K-4": 22.5187,
+        "K-5": 4.4493,
+        "K-6": 30.1429,
+        "K-7": 83.2952,
+        "K-8": 1.4406,
+        "K-9": 33.7684,
+        "K-10": 11638.72,
+        "K-11": 1118467,
+        "K-12": 6.0035
+      }
+    },
+    "Unix / 4 cores": {
+      "recordedOn": "2026-08-12T12:59:15Z",
+      "scope": "alloc",
+      "entries": {
+        "K-10": 280,
+        "K-11": 541419.5,
+        "K-12": 6.2532
+      }
+    }
   }
 }

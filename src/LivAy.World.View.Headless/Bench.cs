@@ -49,7 +49,8 @@ public static class Bench
     /// </summary>
     private static readonly List<(string Id, double Value, double Budget, string Unit)> Results = new();
 
-    public static int Run(bool saveBaseline = false, string? baselinePath = null)
+    public static int Run(bool saveBaseline = false, string? baselinePath = null,
+        bool allocOnly = false)
     {
         bool pass = true;
         Results.Clear();
@@ -369,8 +370,9 @@ public static class Bench
 
         if (saveBaseline)
         {
-            SaveBaseline(baselinePath!);
-            Console.WriteLine($"bench: baseline 기록 → {baselinePath}");
+            int written = SaveBaseline(baselinePath!, allocOnly);
+            Console.WriteLine($"bench: baseline 기록 → {baselinePath} " +
+                $"({MachineId()}, {written}개 항목{(allocOnly ? ", 할당 지표만" : "")})");
             return 0;
         }
 
@@ -381,26 +383,78 @@ public static class Bench
 
     // ── baseline (성능가이드라인 §2.2) ──
 
-    private static void SaveBaseline(string path)
+    /// <summary>
+    /// 현재 머신의 블록만 쓰고 <b>다른 머신의 블록은 보존한다</b>. 기록한 항목 수를 돌려준다.
+    ///
+    /// <paramref name="allocOnly"/>는 <b>부하 편차가 큰 머신</b>(CI 컨테이너 등)을 위한 것이다.
+    /// 시간 지표는 그런 머신에서 baseline으로 쓰면 상시 오경보가 나지만(K-1 ±40%), 할당
+    /// 지표는 결정적이라 그대로 쓸 수 있다. 시간 항목을 아예 기록하지 않으면 대조 단계가
+    /// "baseline 없음(신규 항목)"으로 조용히 건너뛴다 — 별도 분기가 필요 없다.
+    /// </summary>
+    private static int SaveBaseline(string path, bool allocOnly)
     {
+        var doc = ReadBaselineDoc(path) ?? new System.Text.Json.Nodes.JsonObject();
+        doc["description"] = "성능 baseline. 회귀 판정 기준값 (성능가이드라인 §2.2). " +
+            "머신별 블록 — 판정은 같은 머신에서만 (§2.7). 갱신은 PR에서 사유와 함께.";
+        doc["warnRatio"] = WarnRatio;
+        doc["failRatio"] = FailRatio;
+
+        if (doc["machines"] is not System.Text.Json.Nodes.JsonObject machines)
+        {
+            machines = new System.Text.Json.Nodes.JsonObject();
+            doc["machines"] = machines;
+        }
+
         var entries = new System.Text.Json.Nodes.JsonObject();
         foreach (var r in Results)
-            entries[r.Id] = System.Math.Round(r.Value, 4);
-
-        var doc = new System.Text.Json.Nodes.JsonObject
         {
-            ["description"] = "성능 baseline. 회귀 판정 기준값 (성능가이드라인 §2.2). " +
-                "갱신은 PR에서 사유와 함께 — 침묵 회귀 금지.",
+            if (allocOnly && r.Unit == "ms")
+                continue;
+            entries[r.Id] = System.Math.Round(r.Value, 4);
+        }
+
+        machines[MachineId()] = new System.Text.Json.Nodes.JsonObject
+        {
             ["recordedOn"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-            ["machine"] = MachineId(),
-            ["warnRatio"] = WarnRatio,
-            ["failRatio"] = FailRatio,
+            ["scope"] = allocOnly ? "alloc" : "full",
             ["entries"] = entries,
         };
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, doc.ToJsonString(
             new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) + "\n");
+        return entries.Count;
+    }
+
+    /// <summary>
+    /// baseline 문서를 읽고, 구 형식(머신 1개: 최상단 <c>machine</c>+<c>entries</c>)이면
+    /// 머신별 형식으로 옮긴다. 기록된 값을 잃지 않는 것이 목적이다.
+    /// </summary>
+    private static System.Text.Json.Nodes.JsonObject? ReadBaselineDoc(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        var doc = (System.Text.Json.Nodes.JsonObject)
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
+
+        if (doc["machines"] == null && doc["machine"] is System.Text.Json.Nodes.JsonNode legacy)
+        {
+            var moved = new System.Text.Json.Nodes.JsonObject
+            {
+                [(string)legacy!] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["recordedOn"] = doc["recordedOn"]?.DeepClone() ?? "",
+                    ["scope"] = "full",
+                    ["entries"] = doc["entries"]?.DeepClone()
+                                  ?? new System.Text.Json.Nodes.JsonObject(),
+                },
+            };
+            doc.Remove("machine");
+            doc.Remove("recordedOn");
+            doc.Remove("entries");
+            doc["machines"] = moved;
+        }
+        return doc;
     }
 
     /// <summary>
@@ -421,24 +475,39 @@ public static class Bench
     /// </summary>
     private static bool CompareBaseline(string path)
     {
-        if (!File.Exists(path))
+        var doc = ReadBaselineDoc(path);
+        if (doc == null)
         {
             Console.WriteLine($"  (baseline 없음 — 절대 예산만 검사. 기록: bench --save-baseline)");
             return true;
         }
 
-        var doc = (System.Text.Json.Nodes.JsonObject)
-            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
-        var entries = (System.Text.Json.Nodes.JsonObject)doc["entries"]!;
-        string recordedMachine = (string)doc["machine"]!;
-        Console.WriteLine($"  baseline: {(string)doc["recordedOn"]!} / {recordedMachine}");
+        string machine = MachineId();
+        var machines = doc["machines"] as System.Text.Json.Nodes.JsonObject;
+        if (machines?[machine] is not System.Text.Json.Nodes.JsonObject block)
+        {
+            // 다른 머신의 값으로 판정하지 않는다 — 시간은 하드웨어에 종속이고 할당도
+            // 플랫폼 간에 갈린다 (§2.7: arm64 11,638 vs x64 280 B/tick). 잘못된 통과보다
+            // 판정하지 않는 편이 낫다.
+            var known = new List<string>();
+            foreach (var kv in machines ?? new System.Text.Json.Nodes.JsonObject())
+                known.Add(kv.Key);
+            Console.WriteLine($"  (이 머신 baseline 없음 — 절대 예산만 검사. 현재: {machine})");
+            Console.WriteLine($"   기록된 머신: {(known.Count > 0 ? string.Join(" · ", known) : "없음")}");
+            Console.WriteLine($"   이 머신에서 판정하려면: bench --save-baseline" +
+                " (부하 편차가 큰 머신이면 --alloc-only)");
+            return true;
+        }
 
-        // baseline에 없는 항목을 머신 일치 여부와 무관하게 먼저 알린다.
-        // "어떤 항목이 baseline에 빠져 있는가"는 머신과 상관없는 정보이고,
-        // 대개 벤치를 추가한 뒤 낡은 빌드로 --save-baseline을 돌렸다는 뜻이다.
+        var entries = (System.Text.Json.Nodes.JsonObject)block["entries"]!;
+        string scope = (string?)block["scope"] ?? "full";
+        Console.WriteLine($"  baseline: {(string?)block["recordedOn"]} / {machine} / {scope}");
+
+        // baseline에 없는 항목을 먼저 알린다. 벤치를 추가한 뒤 낡은 빌드로 기록했거나,
+        // alloc 범위 기록이라 시간 항목이 애초에 없는 것이다 — 후자는 정상이다.
         var missing = new List<string>();
         foreach (var r in Results)
-            if (entries[r.Id] == null)
+            if (entries[r.Id] == null && !(scope == "alloc" && r.Unit == "ms"))
                 missing.Add(r.Id);
         if (missing.Count > 0)
         {
@@ -447,40 +516,11 @@ public static class Bench
             Console.WriteLine("   벤치를 추가한 뒤라면 최신 빌드로 bench --save-baseline을 다시 돌린다.");
         }
 
-        // 머신이 다르면 회귀 판정을 전부 건너뛴다.
-        //
-        // 2026-08-12까지는 할당 바이트(B/tick)만 예외로 두고 머신 간에도 대조했다.
-        // 근거는 §2.4의 "Mac 330880 vs 컨테이너 330880.16"이었는데, 그 일치는
-        // **KR-2 위반의 소음이 플랫폼 차이를 덮고 있었기 때문**이었다. 위반을 해소해
-        // 지배 항목(이벤트 payload 330KB/tick)이 사라지자 차이가 드러났다 —
-        // 같은 코드에서 Mac 11,638.72 vs 컨테이너 280 B/tick (41.6배).
-        //
-        // 그 상태로 대조하면 게이트가 조용히 죽는다: 컨테이너 280 / Mac baseline
-        // 11,638.72 = 0.024로 "개선"으로 읽히고, 컨테이너가 17,458 B/tick(현재의 62배)까지
-        // 늘어도 통과한다. 잘못된 통과보다 판정을 하지 않는 편이 낫다.
-        //
-        // 할당 카운터는 **머신 안에서는** 결정적이다 (같은 Mac 2회, 이틀 간격, 값이
-        // 비트 단위로 동일). 따라서 해법은 머신별 baseline이고, 플랫폼 차이의 원인
-        // 규명은 별건이다 — 성능가이드라인 §2.7.
-        string machine = MachineId();
-        bool sameMachine = recordedMachine == machine;
-        if (!sameMachine)
-        {
-            Console.WriteLine($"  (측정 머신 불일치 — 회귀 판정 전체 건너뜀. 현재: {machine})");
-            Console.WriteLine($"   baseline은 같은 머신에서만 의미가 있다. " +
-                "이 머신에서 판정하려면 bench --save-baseline으로 따로 기록한다.");
-            Console.WriteLine("   할당 지표도 대조하지 않는다 — 플랫폼 간 값이 갈린다 (§2.7).");
-            return true;
-        }
-
         bool pass = true;
         foreach (var r in Results)
         {
             if (entries[r.Id] is not System.Text.Json.Nodes.JsonNode node)
-            {
-                Console.WriteLine($"  {r.Id,-24} baseline 없음 (신규 항목)");
                 continue;
-            }
             double baseValue = (double)node!;
             double ratio = baseValue > 0 ? r.Value / baseValue : 1.0;
             string verdict =
