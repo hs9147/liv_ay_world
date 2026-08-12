@@ -42,8 +42,8 @@ public static class Bench
     private const double FailRatio = 1.50;
 
     /// <summary>
-    /// Unit은 회귀 판정 범위를 가른다 — 시간은 머신에 종속이지만 할당 바이트는
-    /// 결정적이라 머신이 달라도 비교할 수 있다 (CompareBaseline 참고).
+    /// 회귀 판정은 <b>같은 머신에서만</b> 한다. 할당 바이트도 예외가 아니다 —
+    /// 플랫폼 간에 값이 갈린다 (성능가이드라인 §2.7, CompareBaseline 참고).
     /// </summary>
     private static readonly List<(string Id, double Value, double Budget, string Unit)> Results = new();
 
@@ -331,25 +331,35 @@ public static class Bench
             Console.WriteLine("   벤치를 추가한 뒤라면 최신 빌드로 bench --save-baseline을 다시 돌린다.");
         }
 
-        // 머신이 다르면 하드웨어 차이를 재므로 건너뛴다. 예외는 할당 바이트뿐이다 —
-        // 할당 카운터는 결정적이어서(Mac 330880 vs 컨테이너 330880.16, 비율 1.0000005)
-        // 어디서 돌려도 회귀를 잡는다. 상주 메모리(B/world)와 회수율(%)은 GC·런타임
-        // 상태에 따라 흔들리므로 이 예외에 들어가지 않는다 — 허용 목록으로 둔다.
+        // 머신이 다르면 회귀 판정을 전부 건너뛴다.
+        //
+        // 2026-08-12까지는 할당 바이트(B/tick)만 예외로 두고 머신 간에도 대조했다.
+        // 근거는 §2.4의 "Mac 330880 vs 컨테이너 330880.16"이었는데, 그 일치는
+        // **KR-2 위반의 소음이 플랫폼 차이를 덮고 있었기 때문**이었다. 위반을 해소해
+        // 지배 항목(이벤트 payload 330KB/tick)이 사라지자 차이가 드러났다 —
+        // 같은 코드에서 Mac 11,638.72 vs 컨테이너 280 B/tick (41.6배).
+        //
+        // 그 상태로 대조하면 게이트가 조용히 죽는다: 컨테이너 280 / Mac baseline
+        // 11,638.72 = 0.024로 "개선"으로 읽히고, 컨테이너가 17,458 B/tick(현재의 62배)까지
+        // 늘어도 통과한다. 잘못된 통과보다 판정을 하지 않는 편이 낫다.
+        //
+        // 할당 카운터는 **머신 안에서는** 결정적이다 (같은 Mac 2회, 이틀 간격, 값이
+        // 비트 단위로 동일). 따라서 해법은 머신별 baseline이고, 플랫폼 차이의 원인
+        // 규명은 별건이다 — 성능가이드라인 §2.7.
         string machine = MachineId();
         bool sameMachine = recordedMachine == machine;
         if (!sameMachine)
         {
-            Console.WriteLine($"  (측정 머신 불일치 — 시간 지표 회귀 판정 건너뜀. 현재: {machine})");
-            Console.WriteLine($"   시간 baseline은 같은 머신에서만 의미가 있다. " +
+            Console.WriteLine($"  (측정 머신 불일치 — 회귀 판정 전체 건너뜀. 현재: {machine})");
+            Console.WriteLine($"   baseline은 같은 머신에서만 의미가 있다. " +
                 "이 머신에서 판정하려면 bench --save-baseline으로 따로 기록한다.");
-            Console.WriteLine("   할당 지표(B/tick)는 결정적이므로 계속 대조한다.");
+            Console.WriteLine("   할당 지표도 대조하지 않는다 — 플랫폼 간 값이 갈린다 (§2.7).");
+            return true;
         }
 
         bool pass = true;
         foreach (var r in Results)
         {
-            if (!sameMachine && r.Unit != "B/tick")
-                continue;
             if (entries[r.Id] is not System.Text.Json.Nodes.JsonNode node)
             {
                 Console.WriteLine($"  {r.Id,-24} baseline 없음 (신규 항목)");
