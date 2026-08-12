@@ -708,7 +708,7 @@ MVP는 다음을 만족하면 성공으로 본다. 실증된 항목은 검증 �
 | 1 | 동일 WorldSpec·Seed가 Headless와 Unity 2D에서 동일한 State Hash를 생성 | **실증 (2026-08-02)** | `parity` 시나리오 — 양쪽 final hash `9edfcfab0ea460c8` 일치 |
 | 2 | AI가 Query와 Command만으로 테스트 월드를 수정 | 실증 (Mock LLM) | `agent` CLI, Agent 테스트 4종 |
 | 3 | 잘못된 변경은 Validator가 차단하고 Transaction Rollback 가능 | 실증 | TX 테스트 5종 (Validation 실패 시 Commit 거절) |
-| 4 | Story Manager를 backend 수정 없이 Story Adapter로 연결 | **부분 실증 (Plugin)** | StoryAdapter Plugin — ScenePayload → Command 변환, NarrativeState, Event 필터. 테스트 3종. 실 backend 연동(앱 셸 HTTP)은 합의 대기 |
+| 4 | Story Manager를 backend 수정 없이 Story Adapter로 연결 | **부분 실증 (Plugin + 운영 파서)** | StoryAdapter Plugin — ScenePayload → Command 변환, NarrativeState, Event 필터. 테스트 3종. **2026-08-12: 운영 경로 장면 파서 추가** (`LivAyWorld.Shell/ScenePayloadLoader`, Newtonsoft) — 파서 대조 + 적용 검증. 남은 것은 **전송**(앱 셸 HTTP)이며 backend 합의 대기 |
 | 5 | 공식 Plugin을 Kernel 재컴파일 없이 설치·제거 | **실증** | `plugins` CLI — `artifacts/plugins/`의 DLL을 런타임 발견·로드 (Interaction·StoryAdapter 2종). Headless는 Plugin을 컴파일 타임에 참조하지 않는다. Plugin 테스트 4종 |
 | 6 | Command Log를 재생해 버그를 재현 | **실증 (디스크 왕복)** | `save`/`replay` — Snapshot+CommandLog 디스크 저장 후 재생, 해시 대조. 변조 시 첫 발산 Tick과 구간 Command 보고 |
 | 7 | 500개 이상의 활성 Entity를 목표 Tick에서 처리 | 실증 (Headless 1,000) | 벤치 K-1 (Unity 측 V-4 측정은 미완) |

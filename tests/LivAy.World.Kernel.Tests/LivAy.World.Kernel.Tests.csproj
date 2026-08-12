@@ -31,6 +31,8 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\WorldSpecLoader.cs"
              Link="UnityWorldSpecLoader.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\ScenePayloadLoader.cs"
+             Link="UnityScenePayloadLoader.cs" />
   </ItemGroup>
 
 </Project>

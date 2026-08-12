@@ -61,6 +61,7 @@ public static class Program
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
+        ("Story: ScenePayload 파서 대조 — 대조용↔Unity Shell", ScenePayloadParserParity),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
@@ -2213,15 +2214,25 @@ public static class Program
     /// ScenePayload JSON → 객체. <b>테스트 전용 하네스다</b> — 운영 경로가 아니다.
     /// 이 파서가 여기 있는 이유는 위 주석 참고.
     /// </summary>
-    private static LivAy.World.Plugin.StoryAdapter.ScenePayload LoadScene(string path)
+    private static LivAy.World.Plugin.StoryAdapter.ScenePayload LoadScene(string path) =>
+        LoadSceneJson(File.ReadAllText(path));
+
+    private static LivAy.World.Plugin.StoryAdapter.ScenePayload LoadSceneJson(string json)
     {
         var root = (System.Text.Json.Nodes.JsonObject)
-            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+            System.Text.Json.Nodes.JsonNode.Parse(json)!;
         var payload = new LivAy.World.Plugin.StoryAdapter.ScenePayload
         {
             SceneId = (string)root["sceneId"]!,
             RegionId = (string?)root["regionId"] ?? "",
         };
+
+        foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["charLinks"]
+                          ?? new System.Text.Json.Nodes.JsonArray())
+        {
+            var l = (System.Text.Json.Nodes.JsonObject)n!;
+            payload.CharLinks.Add(((string)l["tempCharacterId"]!, (string)l["realCharacterId"]!));
+        }
 
         foreach (var n in (System.Text.Json.Nodes.JsonArray?)root["cast"]
                           ?? new System.Text.Json.Nodes.JsonArray())
@@ -2279,6 +2290,90 @@ public static class Program
                           ?? new System.Text.Json.Nodes.JsonArray())
             payload.Exits.Add((string)n!);
         return payload;
+    }
+
+    /// <summary>
+    /// 운영 경로의 장면 파서는 Unity Shell에 있고(Newtonsoft), 대조용은 이 테스트 안에
+    /// 있다(System.Text.Json). 라이브러리가 다르므로 해석이 갈릴 수 있어 <b>실물</b>
+    /// Newtonsoft로 같은 픽스처를 돌려 결과를 대조한다 — WorldSpec 파서 대조와 같은 이유다.
+    ///
+    /// Headless에는 짝을 두지 않는다: Plugin을 컴파일 타임에 참조하면 성공 기준 5
+    /// ("Kernel 재컴파일 없이 설치·제거")의 실증이 깨진다.
+    /// </summary>
+    private static void ScenePayloadParserParity()
+    {
+        string dir = Path.Combine(FindRepoRoot(), "tests/LivAy.World.Fixtures/story/");
+        var files = Directory.GetFiles(dir, "*.scene.json");
+        Array.Sort(files, StringComparer.Ordinal);
+        True(files.Length >= 6, $"장면 픽스처가 있다 ({files.Length}개)");
+
+        foreach (var file in files)
+        {
+            string name = Path.GetFileName(file);
+            var reference = LoadScene(file);
+            var unity = LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(file);
+            Eq(Describe(reference), Describe(unity), $"{name}: 두 파서의 결과 일치");
+        }
+
+        // 계약 전체가 실제로 읽히는지 — 픽스처에 없는 필드는 대조만으로는 검증되지 않는다
+        const string full = @"{
+          ""sceneId"": ""s_full"", ""regionId"": ""hall"",
+          ""charLinks"": [{""tempCharacterId"":""temp_a"",""realCharacterId"":""char_a""}],
+          ""cast"": [
+            {""characterId"":""char_a"",""templateId"":""npc.a"",""spawn"":{""x"":3,""y"":4}},
+            {""characterId"":""char_g"",""templateId"":""npc.g"",""hostCharacterId"":""char_a""}
+          ],
+          ""stateDeltas"": [{""characterId"":""char_a"",
+            ""emotions"":{""joy"":10,""anger"":20,""sorrow"":30,""pleasure"":40},
+            ""affinity"":{""char_g"":55},""hostility"":{""char_z"":66}}],
+          ""progress"": [{""eventId"":""ev_1"",""value"":2}],
+          ""flags"": [{""flagId"":""fl_1"",""value"":true}],
+          ""exits"": [""char_z""]
+        }";
+        Eq(Describe(LoadSceneJson(full)),
+            Describe(LivAy.World.Shell.Unity2D.ScenePayloadLoader.Parse(full)),
+            "계약 전 필드 일치 (charLinks·spawn·빙의·감정·관계·진행·플래그·퇴장)");
+
+        // 파싱된 장면이 실제로 적용된다 — 파서만 맞고 적용이 안 되면 의미가 없다
+        var rt = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var applied = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            rt,
+            LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(Path.Combine(dir, "s01-the-name.scene.json")),
+            new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-shell"));
+        True(applied.Applied && applied.ErrorCode == null,
+            $"Shell 파서로 읽은 장면이 적용된다: {applied.ErrorCode}");
+        Eq(6, rt.World.Entities.AliveCount, "[5회차] 장면 결과가 같다");
+    }
+
+    /// <summary>ScenePayload를 순서까지 드러나는 결정적 문자열로 — 대조 실패 시 어디가 다른지 보인다.</summary>
+    private static string Describe(LivAy.World.Plugin.StoryAdapter.ScenePayload p)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("scene=").Append(p.SceneId).Append(" region=").Append(p.RegionId).Append('\n');
+        foreach (var (temp, real) in p.CharLinks)
+            sb.Append("link ").Append(temp).Append("->").Append(real).Append('\n');
+        foreach (var c in p.Cast)
+            sb.Append("cast ").Append(c.CharacterId).Append(' ').Append(c.TemplateId)
+              .Append(" host=").Append(c.HostCharacterId)
+              .Append(c.HasSpawn ? $" spawn=({c.Spawn.X},{c.Spawn.Y})" : " spawn=-").Append('\n');
+        foreach (var d in p.StateDeltas)
+        {
+            sb.Append("delta ").Append(d.CharacterId)
+              .Append(" j=").Append(d.Joy).Append(" a=").Append(d.Anger)
+              .Append(" s=").Append(d.Sorrow).Append(" p=").Append(d.Pleasure);
+            foreach (var kv in d.Affinity) sb.Append(" aff:").Append(kv.Key).Append('=').Append(kv.Value);
+            foreach (var kv in d.Hostility) sb.Append(" hos:").Append(kv.Key).Append('=').Append(kv.Value);
+            sb.Append('\n');
+        }
+        foreach (var (ev, v) in p.Progress)
+            sb.Append("prog ").Append(ev).Append('=').Append(v).Append('\n');
+        foreach (var (fl, v) in p.Flags)
+            sb.Append("flag ").Append(fl).Append('=').Append(v).Append('\n');
+        foreach (var e in p.Exits)
+            sb.Append("exit ").Append(e).Append('\n');
+        return sb.ToString();
     }
 
     private static LivAy.World.Kernel.Bootstrap.KernelRuntime StoryRuntime()

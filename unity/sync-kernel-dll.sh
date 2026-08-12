@@ -19,6 +19,17 @@ mkdir -p "$PLUGINS"
 cp "$SRC" "$PLUGINS/"
 echo "복사 완료: $PLUGINS/LivAy.World.Kernel.dll"
 
+# 앱 셸(Assets/LivAyWorld/Shell)이 ScenePayload 타입을 참조한다 (D-10).
+echo "== build story adapter plugin =="
+dotnet build plugins/LivAy.World.Plugin.StoryAdapter -c Release --nologo -v q
+PLUGIN_SRC="plugins/LivAy.World.Plugin.StoryAdapter/bin/Release/netstandard2.1/LivAy.World.Plugin.StoryAdapter.dll"
+if [[ ! -f "$PLUGIN_SRC" ]]; then
+  echo "빌드 산출물을 찾을 수 없습니다: $PLUGIN_SRC" >&2
+  exit 1
+fi
+cp "$PLUGIN_SRC" "$PLUGINS/"
+echo "복사 완료: $PLUGINS/LivAy.World.Plugin.StoryAdapter.dll"
+
 # parity 시나리오는 Headless와 Unity가 같은 파일을 써야 의미가 있다 —
 # tests/ 아래를 단일 원본으로 두고 Unity Assets로 복사한다.
 FIXTURES="unity/LivAyWorld2D/Assets/LivAyWorld/Fixtures"
