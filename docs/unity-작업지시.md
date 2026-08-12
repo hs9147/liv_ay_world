@@ -7,6 +7,24 @@
 - **원칙**: Unity MCP는 **에디터 조작 한정**이다. `[AiTool]`로 커널 API를 노출하지 않는다
   (D-06/D-13 우회 — [unity-mcp-setup](unity-mcp-setup.md) §5.1).
 
+## 지금 할 것 (2026-08-12)
+
+**W-1~W-5는 완료됐다.** 아래 W-1~W-5 절은 무엇을 어떻게 쟀는지의 **기록**이며 다시 실행할
+필요가 없다. 지금 할 일은 **[후속 절의 W-6~W-8](#후속-2026-08-12--w-1w-5-검토에서-나온-것)**이다.
+
+| # | 상태 | 결과 |
+|---|---|---|
+| W-1 | ✅ | Console 오류 0, `.meta` 3개 (`4a90c90`) |
+| W-2 | ✅ | parity MATCH `9edfcfab0ea460c8` |
+| W-3 | ⚠️ 재측정 필요 → **W-7** | V-4 50fps — cap을 재고 있다 |
+| W-4 | ⚠️ 재측정 필요 → **W-8** | 200ms는 V-5가 아니었다 |
+| W-5 | ✅ | baseline 12항목 (`951e8f1`) — 다만 **K-10 문제를 드러냈다** → **W-6** |
+
+**W-6이 가장 중요하다.** V-4·V-5는 확인 성격이지만(D-13 가정은 V-1~V-3이 이미 뒷받침),
+K-10은 회귀를 잡는 장치 자체가 무력화된 상태다.
+
+§0은 매번 필요하므로 그대로 유효하다.
+
 ---
 
 ## 0. 시작 전 (매번)
@@ -31,7 +49,7 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly && git pull
 
 ---
 
-## W-1. Shell 어셈블리 컴파일 확인 (신규 — 우선)
+## W-1. Shell 어셈블리 컴파일 확인 — ✅ 완료 (기록)
 
 **왜 필요한가.** `LivAyWorld.Shell` 어셈블리를 컨테이너에서 추가했고 **실제 Unity가 한 번도
 컴파일한 적이 없다.** `tools/unity-compile-check`는 C# 문법·타입만 검증하고
@@ -68,7 +86,7 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly && git pull
 
 ---
 
-## W-2. parity 회귀 확인
+## W-2. parity 회귀 확인 — ✅ 완료 (기록)
 
 W-1이 View를 건드리지 않았음을 확인한다. 어셈블리가 하나 늘고 DLL이 하나 늘었으므로
 싸게 한 번 확인한다.
@@ -86,7 +104,7 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect
 
 ---
 
-## W-3. V-4 프레임률 측정 (오래 대기 중)
+## W-3. V-4 프레임률 측정 — ⚠️ 재측정 필요 (W-7)
 
 성능가이드라인 §1.2: **1,000 entity 활성 상태에서 60fps, 최저 30fps.**
 
@@ -140,7 +158,7 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect
 
 ---
 
-## W-4. V-5 Edit→Play 전환 측정
+## W-4. V-5 전환 측정 — ⚠️ 다른 것을 쟀다 (W-8)
 
 성능가이드라인 §1.2: **< 500ms.**
 
@@ -156,7 +174,7 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect
 
 ---
 
-## W-5. 성능 baseline 재기록 (필수 — 현재 2항목 미등록)
+## W-5. 성능 baseline 재기록 — ✅ 완료 (기록)
 
 **지금 baseline에 두 항목이 없다.** 현재 `bench`가 이렇게 보고한다:
 
@@ -180,9 +198,11 @@ dotnet run --project src/LivAy.World.View.Headless -c Release -- bench --save-ba
    (2026-08-10 실측). **부풀려진 baseline은 이후 진짜 회귀를 가려 게이트를 무력화한다** —
    뛴 값이 있으면 조용한 상태에서 다시 기록한다.
 
-K-11(`B/world`)·K-12(`%`)는 **머신 간 비교 대상이 아니다** — GC·런타임 상태에 종속되므로
-`CompareBaseline`의 허용 목록에서 제외했다 (성능가이드라인 §2.6). 이 Mac에서 기록해야
-이 Mac에서 회귀 판정이 켜진다.
+K-11(`B/world`)·K-12(`%`)는 머신 간 비교 대상이 아니다 — GC·런타임 상태에 종속된다.
+
+> **2026-08-12 정정**: 이 절을 쓸 때는 `B/tick`만 머신 간 대조를 유지했는데, 그 예외도
+> 철회했다. **회귀 판정은 같은 머신에서만** 한다 (성능가이드라인 §2.7 — 할당 지표가
+> 플랫폼 간 41.6배 갈리는 것이 드러났다). 이 Mac에서 기록해야 이 Mac에서 판정이 켜진다.
 
 **MCP 범위**: 해당 없음 — 셸 작업이다. Unity를 **닫고** 실행한다(컴파일이 측정을 오염시킨다).
 
@@ -190,18 +210,17 @@ K-11(`B/world`)·K-12(`%`)는 **머신 간 비교 대상이 아니다** — GC·
 
 ## 보고 형식
 
-결과를 세션에 그대로 붙여 주면 컨테이너 측이 문서에 반영한다.
+결과를 세션에 그대로 붙여 주면 컨테이너 측이 문서에 반영한다. **지금 보고할 것은
+W-6~W-8이다** (W-1~W-5는 보고·반영 완료).
 
 | 항목 | 보고할 것 |
 |---|---|
-| W-1 | Console 오류 유무 + `.meta` 커밋 해시 |
-| W-2 | Unity final hash |
-| W-3 | 평균/최저 fps, `Update` ms, GC Alloc/frame |
-| W-4 | Edit→Play ms, Play→Edit ms |
-| W-5 | `bench` 출력 전문 (항목 수 확인용) |
+| W-6 | 11.4KB/tick의 출처 (분해 결과) + `dotnet --version` / `dotnet --info` RID |
+| W-7 | 평균/최저 fps + 그때의 `vSyncCount`·포커스 상태 |
+| W-8 | Edit→Play ms / Play→Edit ms |
 
-반영 위치: V-4·V-5 → 성능가이드라인 §8 / baseline → `bench/baseline.json` 커밋 /
-W-1·W-2 → [작업 현황](작업현황.md) §3.
+반영 위치: W-6 → 성능가이드라인 §2.7 / W-7·W-8 → 같은 문서 §8 / 상태 →
+[작업 현황](작업현황.md) §3.
 
 ---
 
