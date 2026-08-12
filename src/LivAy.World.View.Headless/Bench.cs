@@ -23,6 +23,19 @@ public static class Bench
     private const double BudgetHashMs = 10.0;     // K-8
     private const double BudgetSpecLoadMs = 5000.0;// K-9
     private const double BudgetTickAllocBytes = 1024.0; // K-10 (0 목표, 1KB/tick 허용)
+    /// <summary>
+    /// K-11~K-13은 "서버 최적화가 월드의 소멸을 주관한다"에 필요한 숫자다. 예산이 아니라
+    /// <b>회귀 감시선</b>이다 — 실제 상한은 서버 사이징이 정해져야 나오고, 그때 예산으로
+    /// 승격한다. 지금 필요한 것은 "월드 1개가 얼마나 드는가"와 "놓으면 회수되는가"다.
+    /// </summary>
+    private const double WatchWorldResidentBytes = 4 * 1024 * 1024; // K-11 (1k entity 월드)
+
+    /// <summary>
+    /// K-12 게이트. 관리 힙의 단편화·잔여는 몇 %씩 남으므로 빡빡하게 잡으면 오경보가
+    /// 난다. 우리가 잡으려는 것은 "월드가 통째로 안 죽는" 경우이고 그것은 100%에
+    /// 가깝게 나온다 — 그 사이를 가르는 느슨한 선이면 충분하다.
+    /// </summary>
+    private const double WatchDropRetainPct = 50.0;
 
     /// <summary>회귀 판정 임계 (성능가이드라인 §2.2).</summary>
     private const double WarnRatio = 1.20;
@@ -201,6 +214,37 @@ public static class Bench
                 BudgetTickAllocBytes, unit: "B/tick");
         }
 
+        // ── K-11~K-13: 월드의 상주 비용과 소멸 (서버 최적화가 소멸을 주관한다) ──
+        {
+            const int worlds = 16;
+
+            long baseline = Retained();
+            var live = new List<KernelRuntime>(worlds);
+            for (int i = 0; i < worlds; i++)
+            {
+                var rt = CreateWorld(128, 128, entityCount: 1000, withTargets: true);
+                rt.Simulator.RunTicks(2);   // 지연 성장분(이벤트 링 등)을 실제 크기로 만든다
+                live.Add(rt);
+            }
+            long resident = Retained();
+            double perWorld = (resident - baseline) / (double)worlds;
+            ReportOnly($"K-11 worldResident(1k×{worlds})", perWorld,
+                WatchWorldResidentBytes, unit: "B/world");
+
+            // 소멸 = 참조를 놓는 것. 실제로 회수되는가.
+            live.Clear();
+            long afterDrop = Retained();
+            double retainPct = resident > baseline
+                ? (afterDrop - baseline) * 100.0 / (resident - baseline)
+                : 0.0;
+            pass &= Report("K-12 dropRetain", System.Math.Max(0.0, retainPct),
+                WatchDropRetainPct, unit: "%");
+            // 부모를 소멸시켜도 자식이 살아 있으면 부모의 Command Log는 함께 남는다 —
+            // 자식이 같은 CommandEnvelope 인스턴스를 승계하기 때문이다. 크기는 로그
+            // 길이에 비례한다. 테스트가 그 공유를 사실로 고정한다 (GC 총량은 자식 자체의
+            // 비용과 섞여 이 질문의 계측기가 못 된다).
+        }
+
         if (!pass)
         {
             Console.WriteLine("bench: FAIL (budget exceeded)");
@@ -287,9 +331,10 @@ public static class Bench
             Console.WriteLine("   벤치를 추가한 뒤라면 최신 빌드로 bench --save-baseline을 다시 돌린다.");
         }
 
-        // 머신이 다르면 시간 지표는 하드웨어 차이를 재므로 건너뛴다. 그러나 할당
-        // 바이트는 결정적이어서(Mac 330880 vs 컨테이너 330880.16, 비율 1.0000005)
-        // 머신과 무관하게 비교할 수 있다 — 할당 회귀는 어디서 돌려도 잡는다.
+        // 머신이 다르면 하드웨어 차이를 재므로 건너뛴다. 예외는 할당 바이트뿐이다 —
+        // 할당 카운터는 결정적이어서(Mac 330880 vs 컨테이너 330880.16, 비율 1.0000005)
+        // 어디서 돌려도 회귀를 잡는다. 상주 메모리(B/world)와 회수율(%)은 GC·런타임
+        // 상태에 따라 흔들리므로 이 예외에 들어가지 않는다 — 허용 목록으로 둔다.
         string machine = MachineId();
         bool sameMachine = recordedMachine == machine;
         if (!sameMachine)
@@ -303,7 +348,7 @@ public static class Bench
         bool pass = true;
         foreach (var r in Results)
         {
-            if (!sameMachine && r.Unit == "ms")
+            if (!sameMachine && r.Unit != "B/tick")
                 continue;
             if (entries[r.Id] is not System.Text.Json.Nodes.JsonNode node)
             {
@@ -334,6 +379,17 @@ public static class Bench
     ///
     /// Command 실행 비용은 K-2가 따로 잰다.
     /// </summary>
+    /// <summary>
+    /// 완전 수집 후 상주 바이트. 관리 힙 측정이므로 절대값은 런타임·GC 모드에 종속이다 —
+    /// 그래서 K-11~K-13은 머신 간 비교 대상이 아니다 (CompareBaseline 허용 목록).
+    /// </summary>
+    private static long Retained()
+    {
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        return GC.GetTotalMemory(forceFullCollection: true);
+    }
+
     private static KernelRuntime CreateWorld(int width, int height, int entityCount, bool withTargets)
     {
         var rt = KernelBootstrap.Create(new WorldMeta { WorldId = "bench", Seed = 7 });

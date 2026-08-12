@@ -520,6 +520,11 @@ public static class Program
         True(!branchLog.Any(c => c.CommandId == "after-branch"),
             "분기 이후 부모 Command는 자식 로그에 없다");
 
+        // 승계는 복사가 아니라 공유다 — 자식이 살아 있는 동안 부모의 로그는 회수되지
+        // 않는다. 서버가 "부모를 지우면 그만큼 회수된다"고 가정하면 안 된다.
+        True(ReferenceEquals(host.Live.Bus.ExecutedLog[0], branchLog[0]),
+            "자식은 부모의 CommandEnvelope 인스턴스를 공유한다");
+
         // 자식도 온전한 세계다 — 진행하고, 다시 분기할 수 있다
         branch.RunTick();
         True(branch.Live.World.Tick > 0, "자식 Tick 진행");
