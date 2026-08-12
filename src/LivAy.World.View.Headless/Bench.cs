@@ -2,7 +2,9 @@ using System.Diagnostics;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Domain.Components;
+using LivAy.World.Kernel.Events;
 using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.Simulation;
 using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.View.Headless;
@@ -212,6 +214,120 @@ public static class Bench
             // 같은 머신에서 이 값이 뛰면 tick 경로에 새 할당이 들어온 것이다.
             ReportOnly("K-10 tickAlloc", (after - before) / (double)ticks,
                 BudgetTickAllocBytes, unit: "B/tick");
+        }
+
+        // ── K-10b: 할당 분해 (§2.7 진단 — 플랫폼 간 41배 원인 추적) ──
+        // withTargets:false 월드 사용 — 이벤트 budget 초과를 피하면서
+        // SortedDictionary 열거자 박싱(= 플랫폼 차이의 핵심 가설)만 격리한다.
+        // 타깃이 없어도 Store<T>.Ordered()의 foreach는 동일하게 실행된다.
+        {
+            var rt0 = CreateWorld(512, 512, entityCount: 1000, withTargets: false);
+            rt0.Simulator.RunTicks(20);
+            const int ticks = 200;
+
+            // 1) SimContext 생성만 — Tick 루프 오버헤드
+            long b1 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < ticks; i++) { _ = new SimContext(rt0.World, rt0.Events); }
+            long a1 = GC.GetAllocatedBytesForCurrentThread();
+
+            // 2) MovementSystem.Update (타깃 없음 → 이벤트 0, 열거자 박싱만)
+            var ctx0 = new SimContext(rt0.World, rt0.Events);
+            var movSys = new MovementSystem();
+            long b2 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < ticks; i++) movSys.Update(ctx0);
+            long a2 = GC.GetAllocatedBytesForCurrentThread();
+
+            // 3) LifetimeSystem.Update (Lifetime 컴포넌트 없음 → 이벤트 0, 열거자 박싱만)
+            var lifeSys = new LifetimeSystem();
+            long b3 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < ticks; i++) lifeSys.Update(ctx0);
+            long a3 = GC.GetAllocatedBytesForCurrentThread();
+
+            Console.WriteLine("  K-10b 분해 (플랫폼 차이 진단, 타깃·수명 없음 — 이벤트 제외):");
+            Console.WriteLine($"    SimContext 생성/tick:        {(a1 - b1) / (double)ticks,9:F2} B/tick");
+            Console.WriteLine($"    MovementSystem(타깃無)/tick: {(a2 - b2) / (double)ticks,9:F2} B/tick");
+            Console.WriteLine($"    LifetimeSystem(수명無)/tick: {(a3 - b3) / (double)ticks,9:F2} B/tick");
+            Console.WriteLine($"    합계:                        {(a1 - b1 + a2 - b2 + a3 - b3) / (double)ticks,9:F2} B/tick");
+        }
+
+        // ── K-10c: 이벤트 발행 격리 (§2.7 진단 — 타깃 있는 경우의 추가 할당 원인) ──
+        // MovementSystem만 있는 Simulator를 직접 구성해 ENTITY_MOVED 1000건/tick이
+        // 일으키는 할당을 격리한다. ResetTickBudget이 RunTick() 안에서 호출되므로
+        // 이벤트 budget 초과 없이 올바르게 측정된다.
+        {
+            var world = KernelBootstrap.CreateCoreWorld(new WorldMeta { WorldId = "k10c", Seed = 7 });
+            world.Regions.Add("main", new Region("main", 512, 512));
+            var events2 = new EventBus(world);
+            var registry2 = new CommandRegistry();
+            CoreCommands.Register(registry2);
+            var bus2 = new CommandBus(registry2, world, events2, false);
+            var rng2 = world.Rng.GetStream("k10c.setup");
+            var posStore2 = world.Components.Store<GridPosition>();
+            var movStore2 = world.Components.Store<Movement>();
+            for (int i = 0; i < 1000; i++)
+            {
+                var id2 = world.Entities.Create();
+                posStore2.Set(id2, new GridPosition
+                {
+                    RegionId = "main",
+                    Value = new GridPos(rng2.NextRange(0, 512), rng2.NextRange(0, 512)),
+                });
+                movStore2.Set(id2, new Movement
+                {
+                    MilliTilesPerTick = 1000,
+                    HasTarget = true,
+                    Target = new GridPos(rng2.NextRange(0, 512), rng2.NextRange(0, 512)),
+                });
+            }
+            var simMov = new Simulator(world, bus2, events2);
+            simMov.AddSystem(new MovementSystem());
+            simMov.RunTicks(20);   // 링버퍼 워밍업
+
+            const int ticks2 = 200;
+            long bMov = GC.GetAllocatedBytesForCurrentThread();
+            simMov.RunTicks(ticks2);
+            long aMov = GC.GetAllocatedBytesForCurrentThread();
+
+            Console.WriteLine("  K-10c 이벤트 격리 (MovementSystem만, 타깃 있음):");
+            Console.WriteLine($"    MovementSystem+이벤트/tick:  {(aMov - bMov) / (double)ticks2,9:F2} B/tick");
+            Console.WriteLine($"    (K-10b MovementSystem만 248, 차이={((aMov - bMov) / (double)ticks2 - 248):F2} B = 이벤트 비용)");
+        }
+
+        // ── K-10d: TryGet 1000회 격리 (§2.7 — positions.TryGet vs Events.Emit 가설 분리) ──
+        // 타깃 있음 + GridPosition 없음 → TryGet false → continue, 이벤트 발행 없음.
+        // K-10b와 K-10c의 차이가 TryGet인지 Emit인지 확인한다.
+        {
+            var worldD = KernelBootstrap.CreateCoreWorld(new WorldMeta { WorldId = "k10d", Seed = 7 });
+            worldD.Regions.Add("main", new Region("main", 512, 512));
+            var eventsD = new EventBus(worldD);
+            var registryD = new CommandRegistry();
+            CoreCommands.Register(registryD);
+            var busD = new CommandBus(registryD, worldD, eventsD, false);
+            var rngD = worldD.Rng.GetStream("k10d.setup");
+            var movStoreD = worldD.Components.Store<Movement>();
+            // GridPosition 등록은 했지만 엔티티에 추가하지 않는다 → TryGet=false
+            for (int i = 0; i < 1000; i++)
+            {
+                var idD = worldD.Entities.Create();
+                movStoreD.Set(idD, new Movement
+                {
+                    MilliTilesPerTick = 1000,
+                    HasTarget = true,
+                    Target = new GridPos(rngD.NextRange(0, 512), rngD.NextRange(0, 512)),
+                });
+            }
+            var simD = new Simulator(worldD, busD, eventsD);
+            simD.AddSystem(new MovementSystem());
+            simD.RunTicks(20);
+
+            const int ticksD = 200;
+            long bD = GC.GetAllocatedBytesForCurrentThread();
+            simD.RunTicks(ticksD);
+            long aD = GC.GetAllocatedBytesForCurrentThread();
+
+            Console.WriteLine("  K-10d TryGet 격리 (타깃 있음, GridPosition 없음 → Emit 없음):");
+            Console.WriteLine($"    Movement+TryGet×1000/tick:  {(aD - bD) / (double)ticksD,9:F2} B/tick");
+            Console.WriteLine($"    (248 대비 증분={((aD - bD) / (double)ticksD - 248):F2} B = TryGet 비용)");
         }
 
         // ── K-11~K-13: 월드의 상주 비용과 소멸 (서버 최적화가 소멸을 주관한다) ──
