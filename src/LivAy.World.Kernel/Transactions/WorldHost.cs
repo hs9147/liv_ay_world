@@ -96,7 +96,18 @@ namespace LivAy.World.Kernel.Transactions
 
         public KernelRuntime Live { get; private set; }
         public WorldMode Mode { get; private set; } = WorldMode.Play;
+        /// <summary>원자 교체(<see cref="Commit"/>) 대상 Transaction. 한 번에 하나뿐이다.</summary>
         public TransactionHandle? ActiveTx { get; private set; }
+
+        /// <summary>
+        /// 열려 있는 분기 Transaction들. <b>여럿이 동시에 열릴 수 있다</b> — 편집으로 세계가
+        /// 증가하므로 편집자 N명은 각자의 자식 세계를 낸다 (R-5). 한 미니스터의 편집이 다른
+        /// 미니스터를 막을 이유가 없다. 부모는 Play를 유지하므로 서로 간섭하지 않는다.
+        /// </summary>
+        private readonly List<TransactionHandle> _openBranches = new List<TransactionHandle>();
+
+        /// <summary>열려 있는 분기 Transaction 수.</summary>
+        public int OpenBranchCount => _openBranches.Count;
         public ChangeSet? LastChangeSet { get; private set; }
 
         private readonly Plugins.IWorldPlugin[] _plugins;
@@ -207,7 +218,10 @@ namespace LivAy.World.Kernel.Transactions
 
         private TxBeginResult BeginCore(bool branchOnly)
         {
-            if (ActiveTx != null)
+            // 교체 Tx는 배타다 (Live를 통째 바꾼다). 분기 Tx는 서로 간섭하지 않으므로
+            // 여럿이 열릴 수 있고, 교체 Tx가 열려 있어도 분기는 낼 수 있다 —
+            // 분기는 자기 시점의 사본과 이력만 쓴다.
+            if (!branchOnly && ActiveTx != null)
                 return new TxBeginResult { Ok = false, ErrorCode = ErrorCodes.TxAlreadyActive };
 
             ulong liveHash = Live.World.ComputeStateHash();
@@ -230,16 +244,20 @@ namespace LivAy.World.Kernel.Transactions
                 $"snap_{Live.World.Tick}_{liveHash:x8}",
                 Live.Bus.ExecutedLog.Count,
                 branchOnly);
-            ActiveTx = tx;
+            if (branchOnly)
+                _openBranches.Add(tx);
+            else
+                ActiveTx = tx;
             return new TxBeginResult { Ok = true, Tx = tx };
         }
 
         public CommitResult Commit(TransactionHandle tx)
         {
+            // 분기 Tx는 목록에 있으므로 "없다"가 아니라 "허용되지 않는다"로 답한다
+            if (_openBranches.Contains(tx))
+                return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxBranchOnly };
             if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
                 return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxNotFound };
-            if (tx.BranchOnly)
-                return new CommitResult { Committed = false, ErrorCode = ErrorCodes.TxBranchOnly };
 
             // 1) Commit 전 최종 Validation (error 있으면 거절 — Tx는 유지, Harness가 rollback/replan 결정)
             var report = tx.Staging.Validation.Run(tx.Staging.World,
@@ -284,7 +302,7 @@ namespace LivAy.World.Kernel.Transactions
         /// </summary>
         public BranchResult PublishAsBranch(TransactionHandle tx)
         {
-            if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
+            if (!_openBranches.Contains(tx) && !ReferenceEquals(ActiveTx, tx))
                 return new BranchResult { Published = false, ErrorCode = ErrorCodes.TxNotFound };
 
             var report = tx.Staging.Validation.Run(tx.Staging.World,
@@ -301,13 +319,18 @@ namespace LivAy.World.Kernel.Transactions
             var branchRuntime = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);
 
             // 분기점까지의 부모 이력 + 편집 이력. 분기 이후 부모의 Command는 자식 것이 아니다.
+            // 부모가 그사이 원자 교체를 했어도 앞쪽 ParentLogCutoff개는 같은 항목이다 —
+            // Commit이 부모 로그를 먼저 import하므로 prefix가 보존된다. 테스트
+            // "분기: 부모의 원자 교체를 건너서도 분기점 이력 승계"가 이 순서를 지킨다.
             var inherited = new List<CommandEnvelope>(tx.ParentLogCutoff);
             for (int i = 0; i < tx.ParentLogCutoff; i++)
                 inherited.Add(Live.Bus.ExecutedLog[i]);
             branchRuntime.Bus.ImportExecutedLog(inherited);
             branchRuntime.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
 
-            ActiveTx = null;   // 부모는 무변경 — Live·_validation·_view 손대지 않는다
+            // 부모는 무변경 — Live·_validation·_view 손대지 않는다
+            if (!_openBranches.Remove(tx))
+                ActiveTx = null;
 
             return new BranchResult
             {
@@ -322,6 +345,8 @@ namespace LivAy.World.Kernel.Transactions
 
         public bool Rollback(TransactionHandle tx)
         {
+            if (_openBranches.Remove(tx))
+                return true;   // 분기 폐기. Live 무변경.
             if (ActiveTx == null || !ReferenceEquals(ActiveTx, tx))
                 return false;
             ActiveTx = null;   // Staging 폐기. Live 무변경.

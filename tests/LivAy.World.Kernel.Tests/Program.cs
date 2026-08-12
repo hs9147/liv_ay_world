@@ -61,6 +61,8 @@ public static class Program
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
+        ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
+        ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
         ("Story: ScenePayload 파서 대조 — 대조용↔Unity Shell", ScenePayloadParserParity),
         ("Unity: StreamingAssets 사본이 픽스처 원본과 일치", UnityAssetCopiesInSync),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
@@ -604,6 +606,102 @@ public static class Program
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// 편집으로 세계가 증가하므로 편집자 N명은 각자의 자식 세계를 낸다 (R-5). 한 미니스터의
+    /// 편집이 다른 미니스터를 막을 이유가 없다 — "편집을 짧게 유지"를 물릴 때 쓴 논거가
+    /// 그대로 적용된다.
+    /// </summary>
+    private static void ConcurrentBranches()
+    {
+        var host = CreateHost();
+        var agent = AgentScope();
+        var seed = new ExecScope(new ActorRef(ActorKind.System, "seed"), "trace-seed");
+
+        host.Live.Bus.Execute(SpawnCmd("base", 1, 1), seed);
+        host.RunTick();
+        int parentLog = host.Live.Bus.ExecutedLog.Count;
+        ulong parentHash = host.Live.World.ComputeStateHash();
+
+        // 미니스터 둘이 같은 시점에서 각자 분기를 연다
+        var a = host.BeginBranch();
+        var b = host.BeginBranch();
+        True(a.Ok, $"첫 분기: {a.ErrorCode}");
+        True(b.Ok, $"둘째 분기도 열린다 (막히지 않는다): {b.ErrorCode}");
+        Eq(2, host.OpenBranchCount, "분기 2개가 동시에 열려 있다");
+        Eq(a.Tx!.SnapshotIdBefore, b.Tx!.SnapshotIdBefore, "둘의 분기점이 같다");
+
+        // 각자 다른 편집
+        a.Tx!.Staging.Bus.Execute(SpawnCmd("from-a", 5, 5), agent);
+        b.Tx!.Staging.Bus.Execute(SpawnCmd("from-b", 7, 7), agent);
+        b.Tx!.Staging.Bus.Execute(SpawnCmd("from-b2", 8, 8), agent);
+
+        // 부모는 그 사이에도 진행한다
+        host.RunTick();
+        host.Live.Bus.Execute(SpawnCmd("parent-after", 2, 2), seed);
+
+        var pa = host.PublishAsBranch(a.Tx!);
+        True(pa.Published, $"A 발행: {pa.ErrorCode}");
+        Eq(1, host.OpenBranchCount, "A만 닫혔다");
+        var pb = host.PublishAsBranch(b.Tx!);
+        True(pb.Published, $"B 발행: {pb.ErrorCode}");
+        Eq(0, host.OpenBranchCount, "둘 다 닫혔다");
+
+        // 서로의 편집이 섞이지 않는다
+        var wa = pa.Branch!.Live.World;
+        var wb = pb.Branch!.Live.World;
+        Eq(2, wa.Entities.AliveCount, "A = base + from-a");
+        Eq(3, wb.Entities.AliveCount, "B = base + from-b ×2");
+        True(!ReferenceEquals(pa.Branch, pb.Branch), "두 세계는 별개다");
+
+        // 로그도 각자 분기점까지 + 자기 편집분
+        Eq(parentLog + 1, pa.Branch!.Live.Bus.ExecutedLog.Count, "A 로그");
+        Eq(parentLog + 2, pb.Branch!.Live.Bus.ExecutedLog.Count, "B 로그");
+        foreach (var log in new[] { pa.Branch!.Live.Bus.ExecutedLog, pb.Branch!.Live.Bus.ExecutedLog })
+            True(!log.Any(c => c.CommandId == "parent-after"),
+                "분기 이후 부모 Command는 어느 자식에도 없다");
+
+        // 부모는 자기 진행만 반영한다
+        True(host.Live.World.ComputeStateHash() != parentHash, "부모는 계속 진행했다");
+        Eq(2, host.Live.World.Entities.AliveCount, "부모 = base + parent-after");
+    }
+
+    /// <summary>
+    /// 교체 Tx가 열려 있어도 분기는 낼 수 있고, 교체가 일어난 뒤 발행해도 자식은
+    /// <b>분기 시점</b>의 이력을 승계한다.
+    ///
+    /// 이것이 성립하는 이유는 <c>Commit</c>이 승격 런타임에 <b>부모 로그를 먼저</b>
+    /// import하기 때문이다 — 그래서 앞쪽 <c>ParentLogCutoff</c>개가 보존된다. 이 테스트는
+    /// 그 순서를 지킨다: import 순서를 뒤집으면 자식이 부모의 교체 내용을 승계하게 된다.
+    /// </summary>
+    private static void BranchAcrossReplaceCommit()
+    {
+        var host = CreateHost();
+        var agent = AgentScope();
+        var seed = new ExecScope(new ActorRef(ActorKind.System, "seed"), "trace-seed");
+        host.Live.Bus.Execute(SpawnCmd("base", 1, 1), seed);
+        int parentLog = host.Live.Bus.ExecutedLog.Count;
+
+        var branch = host.BeginBranch();
+        True(branch.Ok, $"분기: {branch.ErrorCode}");
+        branch.Tx!.Staging.Bus.Execute(SpawnCmd("from-branch", 4, 4), agent);
+
+        // 부모가 원자 교체를 한다 — Live 런타임이 교체된다
+        host.EnterEditMode();
+        var replace = host.Begin();
+        True(replace.Ok, $"분기가 열려 있어도 교체 Tx를 열 수 있다: {replace.ErrorCode}");
+        replace.Tx!.Staging.Bus.Execute(SpawnCmd("from-replace", 9, 9), agent);
+        True(host.Commit(replace.Tx!).Committed, "교체 커밋");
+
+        // 그 뒤 발행 — 자식은 분기 시점 이력만 승계한다
+        var published = host.PublishAsBranch(branch.Tx!);
+        True(published.Published, $"교체 후에도 발행된다: {published.ErrorCode}");
+        var log = published.Branch!.Live.Bus.ExecutedLog;
+        Eq(parentLog + 1, log.Count, "자식 로그 = 분기점까지 + 자기 편집분");
+        True(!log.Any(c => c.CommandId == "from-replace"),
+            "부모의 교체 커밋 내용은 자식 로그에 없다");
+        Eq(2, published.Branch!.Live.World.Entities.AliveCount, "자식 = base + from-branch");
     }
 
     private static GridPos PosOf(WorldState w, EntityId e) =>
