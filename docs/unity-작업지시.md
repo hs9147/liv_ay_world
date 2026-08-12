@@ -1,0 +1,204 @@
+# Unity 작업 지시 (Unity MCP 경유)
+
+컨테이너에서 할 수 없어 Mac + Unity Editor가 필요한 작업이다. Unity MCP가 연결돼 있으면
+로컬 Claude Code가 대부분을 대신할 수 있다 — 각 항목에 **MCP가 할 수 있는 범위**를 적었다.
+
+- 연결 절차: [unity-mcp-setup](unity-mcp-setup.md) · 조작·측정 절차: [unity-local-setup](unity-local-setup.md)
+- **원칙**: Unity MCP는 **에디터 조작 한정**이다. `[AiTool]`로 커널 API를 노출하지 않는다
+  (D-06/D-13 우회 — [unity-mcp-setup](unity-mcp-setup.md) §5.1).
+
+---
+
+## 0. 시작 전 (매번)
+
+```bash
+cd <repo>
+git checkout claude/liv-ay-world-proposal-review-vlp5ly && git pull
+./unity/sync-kernel-dll.sh        # DLL 2개 + 픽스처 4개를 Unity로 옮긴다
+```
+
+`sync-kernel-dll.sh`가 **바뀌었다.** 이제 두 개의 DLL을 복사한다:
+
+| DLL | 왜 |
+|---|---|
+| `LivAy.World.Kernel.dll` | 기존 — View가 커널을 임베드한다 |
+| `LivAy.World.Plugin.StoryAdapter.dll` | **신규** — 앱 셸이 `ScenePayload` 타입을 참조한다 (D-10) |
+
+**이 스크립트를 돌리지 않으면 W-1이 `CS0246: ScenePayload`로 실패한다.**
+
+작업 전 커밋 상태를 깨끗이 둔다 — MCP의 에디터 조작 권한은 스크립트 편집·에셋 삭제까지
+닿는다 ([unity-mcp-setup](unity-mcp-setup.md) §5.2).
+
+---
+
+## W-1. Shell 어셈블리 컴파일 확인 (신규 — 우선)
+
+**왜 필요한가.** `LivAyWorld.Shell` 어셈블리를 컨테이너에서 추가했고 **실제 Unity가 한 번도
+컴파일한 적이 없다.** `tools/unity-compile-check`는 C# 문법·타입만 검증하고
+**asmdef의 참조 해석은 검증하지 않는다** — 그건 Unity만 안다.
+
+확인 대상: `unity/LivAyWorld2D/Assets/LivAyWorld/Shell/`
+
+| 지점 | 실패하면 나오는 것 |
+|---|---|
+| `precompiledReferences`의 `LivAy.World.Plugin.StoryAdapter.dll` 해석 | `CS0246: ScenePayload` — §0 스크립트 미실행이 가장 흔한 원인 |
+| `overrideReferences: true` — 나열한 3개만 보인다 | 그 밖의 어셈블리를 쓰면 `CS0246` |
+| `noEngineReferences: true` — UnityEngine 없이 컴파일된다 | `Debug.Log` 등을 넣으면 깨진다. **의도된 제약이다** (셸 파서는 엔진에 묶이지 않는다 — 테스트 프로젝트에도 링크된다) |
+| `.meta` 파일 3개가 없다 | Unity가 생성한다 → **커밋해야 한다** (아래) |
+
+**해야 할 것**
+
+1. Unity Editor로 프로젝트를 열고 컴파일이 끝날 때까지 기다린다.
+2. Console에 오류 0인지 확인한다.
+3. Unity가 생성한 `.meta` 3개를 커밋한다 — 저장소는 `.meta`를 추적한다:
+   ```bash
+   git status --short unity/LivAyWorld2D/Assets/LivAyWorld/Shell/
+   # Shell.meta / LivAyWorld.Shell.asmdef.meta / ScenePayloadLoader.cs.meta
+   git add unity/LivAyWorld2D/Assets/LivAyWorld/Shell/
+   git commit -m "chore: Shell 어셈블리 meta 생성 (Unity)"
+   ```
+
+**MCP 범위**: 전부 가능하다 — 컴파일 트리거, Console 읽기, 파일 목록 확인.
+
+**완료 판정**: Console 오류 0 + `.meta` 3개 커밋.
+
+> 셸은 아직 **아무 데서도 호출되지 않는다.** 호출자는 전송(앱 셸 HTTP)이고 그것은 backend
+> 합의 대기다 (기획서 §18 #5). W-1은 순수 컴파일 검증이며, 파서의 동작은 CI가 이미
+> 검증한다(파서 대조 + 적용 확인 — 설정 분석 §13).
+
+---
+
+## W-2. parity 회귀 확인
+
+W-1이 View를 건드리지 않았음을 확인한다. 어셈블리가 하나 늘고 DLL이 하나 늘었으므로
+싸게 한 번 확인한다.
+
+```
+메뉴: LivAy → Run Parity Check
+```
+```bash
+dotnet run --project src/LivAy.World.View.Headless -c Release -- parity --expect <unity_final_hash>
+```
+
+**완료 판정**: `parity: MATCH`. 기대 해시는 `9edfcfab0ea460c8`이다.
+
+**MCP 범위**: 메뉴 실행 + Console 해시 추출까지 가능.
+
+---
+
+## W-3. V-4 프레임률 측정 (오래 대기 중)
+
+성능가이드라인 §1.2: **1,000 entity 활성 상태에서 60fps, 최저 30fps.**
+
+**막혀 있던 이유와 해소.** 지금까지 미측정이었던 실질적 이유는 두 가지였다.
+
+1. **1,000 엔티티짜리 월드가 없었다.** → `perf-1k.world.json`을 만들었다 (128×128, 엔티티
+   1,000개, 전원 `Movement` 보유). §0 스크립트가 `StreamingAssets/`로 복사한다.
+   Headless↔Unity 파서 대조에 포함시켰으므로 조용히 깨지지 않는다 (해시 `c66766b68d09a53d`).
+2. **1,000개를 동시에 움직일 수단이 없었다.** `WorldSpec`에는 이동 목표 필드가 없고
+   (`speed`만 있다), `InputRouter`의 우클릭은 **선택된 한 개**만 움직인다.
+   → **측정용 디버그 코드를 View에 넣지 않는다.** MCP의 `script-execute`로 Play Mode에서
+   목표를 주면 된다 — V-1~V-3을 이미 그 방식으로 측정했다 (성능가이드라인 §8).
+
+**해야 할 것**
+
+1. `WorldViewRoot.WorldSpecPath`를 `perf-1k.world.json`으로 지정하고 Play 진입.
+2. **`DebugInspector.ShowStateHash`를 끈다.** StateHash는 월드 전체를 순회하므로
+   표시용 계산이 프레임 예산을 잠식해 측정을 오염시킨다
+   ([unity-local-setup](unity-local-setup.md) §4).
+3. Play Mode에서 전원에게 목표를 준다 (`script-execute`). `Bench.cs`의 K-1이 하는 것과
+   같은 부하다 — 회차마다 새 목표를 줘서 "전원 이동 중"을 유지한다:
+
+   ```csharp
+   // Play Mode. WorldViewRoot를 찾아 Live 월드의 Movement 전량에 목표를 준다.
+   var root = UnityEngine.Object.FindFirstObjectByType<LivAy.World.View.Unity2D.WorldViewRoot>();
+   var world = root.Host.Live.World;
+   var region = world.Regions["main"];
+   var rng = world.Rng.GetStream("v4.retarget");
+   int n = 0;
+   foreach (var kv in world.Components.Store<LivAy.World.Kernel.Domain.Components.Movement>().Ordered())
+   {
+       kv.Value.HasTarget = true;
+       kv.Value.Target = new LivAy.World.Kernel.Math.GridPos(
+           rng.NextRange(0, region.Width), rng.NextRange(0, region.Height));
+       n++;
+   }
+   UnityEngine.Debug.Log($"retargeted {n}");
+   ```
+
+   > 이것은 **측정용 예외**다. 상시 코드로 만들면 View에 쓰기 경로가 생겨 D-13을 깬다.
+   > 목표가 소진되면(도착) 다시 실행한다.
+
+4. Profiler(Window → Analysis → Profiler)에서 CPU Usage를 보고 **fps와
+   `WorldViewRoot.Update` 비용**을 기록한다. 카메라가 엔티티 대부분을 담도록 줌아웃한다 —
+   화면 밖 엔티티는 렌더 비용이 빠져 측정이 낙관적으로 나온다.
+
+**보고할 값**: 평균 fps / 최저 fps / `WorldViewRoot.Update` ms / GC Alloc per frame.
+
+**MCP 범위**: Play 진입·`script-execute`·Console 읽기는 가능. **Profiler 수치는 사람이 읽는
+편이 정확하다** ([unity-mcp-setup](unity-mcp-setup.md) §4의 한계).
+
+---
+
+## W-4. V-5 Edit→Play 전환 측정
+
+성능가이드라인 §1.2: **< 500ms.**
+
+`Tab`으로 Edit↔Play를 전환하고 프레임 정지 시간을 잰다. `perf-1k`(1,000 엔티티) 상태에서
+재는 것이 의미 있다 — 엔티티가 적으면 예산에 걸릴 이유가 없다.
+
+측정점은 `WorldViewRoot.OnModeChanged` → 다음 프레임까지다. Profiler의 프레임 타임라인에서
+전환 프레임의 길이를 읽는다.
+
+**보고할 값**: Edit→Play ms / Play→Edit ms (양방향).
+
+**MCP 범위**: `Tab` 입력 주입·Console 읽기는 가능. 프레임 타임라인은 사람이 읽는다.
+
+---
+
+## W-5. 성능 baseline 재기록 (필수 — 현재 2항목 미등록)
+
+**지금 baseline에 두 항목이 없다.** 현재 `bench`가 이렇게 보고한다:
+
+```
+(baseline에 없는 항목 2개: K-11, K-12 — 회귀 판정에서 제외된다)
+```
+
+즉 새로 만든 두 항목에서 회귀 게이트가 꺼져 있다. 현재 baseline은
+2026-08-10 기록(10코어 Mac, K-1~K-10)이다.
+
+```bash
+git pull && dotnet build -c Release     # 낡은 빌드로 기록하면 항목이 또 빠진다
+# 무거운 작업을 모두 닫은 상태에서 (Unity 컴파일 포함)
+dotnet run --project src/LivAy.World.View.Headless -c Release -- bench --save-baseline
+```
+
+기록 후 **두 가지를 확인한다** ([unity-local-setup](unity-local-setup.md) §4.1):
+
+1. **항목이 12개인가** (`K-1`~`K-12`). 적으면 낡은 빌드다.
+2. **직전 baseline 대비 크게 뛴 값이 없는가.** K-4·K-8은 부하가 섞이면 2배까지 오른다
+   (2026-08-10 실측). **부풀려진 baseline은 이후 진짜 회귀를 가려 게이트를 무력화한다** —
+   뛴 값이 있으면 조용한 상태에서 다시 기록한다.
+
+K-11(`B/world`)·K-12(`%`)는 **머신 간 비교 대상이 아니다** — GC·런타임 상태에 종속되므로
+`CompareBaseline`의 허용 목록에서 제외했다 (성능가이드라인 §2.6). 이 Mac에서 기록해야
+이 Mac에서 회귀 판정이 켜진다.
+
+**MCP 범위**: 해당 없음 — 셸 작업이다. Unity를 **닫고** 실행한다(컴파일이 측정을 오염시킨다).
+
+---
+
+## 보고 형식
+
+결과를 세션에 그대로 붙여 주면 컨테이너 측이 문서에 반영한다.
+
+| 항목 | 보고할 것 |
+|---|---|
+| W-1 | Console 오류 유무 + `.meta` 커밋 해시 |
+| W-2 | Unity final hash |
+| W-3 | 평균/최저 fps, `Update` ms, GC Alloc/frame |
+| W-4 | Edit→Play ms, Play→Edit ms |
+| W-5 | `bench` 출력 전문 (항목 수 확인용) |
+
+반영 위치: V-4·V-5 → 성능가이드라인 §8 / baseline → `bench/baseline.json` 커밋 /
+W-1·W-2 → [작업 현황](작업현황.md) §3.

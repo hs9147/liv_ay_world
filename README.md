@@ -15,6 +15,7 @@
 | [엔진 전략 비교 보고](docs/엔진전략_비교보고_Unity전용_vs_Unreal병행_v1.0.md) | D-13 결정 근거 |
 | [Unity 로컬 실행](docs/unity-local-setup.md) | Unity View 설치·조작·검증 절차 |
 | [Unity MCP 설치](docs/unity-mcp-setup.md) | AI가 Unity Editor를 조작하게 하는 선택적 도구 |
+| [Unity 작업 지시](docs/unity-작업지시.md) | **Mac에서 할 일** — W-1~W-5 (Shell 컴파일·V-4·V-5·baseline) |
 
 ## 빌드·실행
 

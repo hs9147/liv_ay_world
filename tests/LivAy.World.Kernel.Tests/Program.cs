@@ -1346,12 +1346,17 @@ public static class Program
             "tests/LivAy.World.Fixtures/agent/village-guard.world.json"));
         string authored = File.ReadAllText(Path.Combine(FindRepoRoot(),
             "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        // Unity V-4 측정용 (StreamingAssets로 복사된다). 측정 픽스처가 조용히
+        // 깨지면 측정 자체가 무의미해지므로 대조에 포함한다.
+        string perf1k = File.ReadAllText(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/perf-1k.world.json"));
 
         // ExpectedSeed는 "양쪽이 똑같이 틀려도 통과"를 막는다 — 동등성만으로는 부족하다.
         var cases = new (string Name, string Json, ulong ExpectedSeed)[]
         {
             ("픽스처", fixture, 1234UL),
             ("저작 픽스처 — 엔티티 3개", authored, 4242UL),
+            ("V-4 측정 픽스처 — 엔티티 1,000개", perf1k, 20260812UL),
             ("entity 최소 형태 (Component 전부 생략)",
              "{\"worldId\":\"w\",\"seed\":5,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8}]," +
              "\"entities\":[{\"regionId\":\"r\",\"pos\":{\"x\":1,\"y\":2}}]}", 5UL),
