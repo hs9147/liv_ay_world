@@ -62,6 +62,7 @@ public static class Program
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("Story: ScenePayload 파서 대조 — 대조용↔Unity Shell", ScenePayloadParserParity),
+        ("Unity: StreamingAssets 사본이 픽스처 원본과 일치", UnityAssetCopiesInSync),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
@@ -2350,6 +2351,42 @@ public static class Program
         True(applied.Applied && applied.ErrorCode == null,
             $"Shell 파서로 읽은 장면이 적용된다: {applied.ErrorCode}");
         Eq(6, rt.World.Entities.AliveCount, "[5회차] 장면 결과가 같다");
+    }
+
+    /// <summary>
+    /// Unity Assets 아래의 픽스처는 <b>복사본</b>이다 — `unity/sync-kernel-dll.sh`가
+    /// "tests/ 아래를 단일 원본으로 두고 Unity Assets로 복사한다"고 선언한다. 그런데 복사본이
+    /// 저장소에 커밋돼 있으므로, 원본을 고치고 스크립트를 안 돌리면 <b>두 값이 조용히 갈린다</b>
+    /// — Unity는 낡은 픽스처로 돌고 측정·parity가 다른 입력을 본다.
+    ///
+    /// 사본 쪽에는 CI가 없다(Unity 없이 못 돈다). 그래서 일치 자체를 여기서 고정한다.
+    /// </summary>
+    private static void UnityAssetCopiesInSync()
+    {
+        string root = FindRepoRoot();
+        // sync-kernel-dll.sh의 복사 목록과 같아야 한다
+        var pairs = new (string Source, string Copy)[]
+        {
+            ("tests/LivAy.World.Fixtures/parity/basic.parity.txt",
+             "unity/LivAyWorld2D/Assets/LivAyWorld/Fixtures/basic.parity.txt"),
+            ("tests/LivAy.World.Fixtures/agent/village-guard.world.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/village-guard.world.json"),
+            ("tests/LivAy.World.Fixtures/world/authored-village.world.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/authored-village.world.json"),
+            ("tests/LivAy.World.Fixtures/world/perf-1k.world.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/perf-1k.world.json"),
+        };
+
+        foreach (var (source, copy) in pairs)
+        {
+            string sourcePath = Path.Combine(root, source);
+            string copyPath = Path.Combine(root, copy);
+            True(File.Exists(sourcePath), $"원본이 있다: {source}");
+            True(File.Exists(copyPath),
+                $"사본이 있다: {copy} — 없으면 ./unity/sync-kernel-dll.sh");
+            Eq(File.ReadAllText(sourcePath), File.ReadAllText(copyPath),
+                $"{Path.GetFileName(source)}: 사본이 원본과 일치 — 갈렸으면 ./unity/sync-kernel-dll.sh");
+        }
     }
 
     /// <summary>ScenePayload를 순서까지 드러나는 결정적 문자열로 — 대조 실패 시 어디가 다른지 보인다.</summary>

@@ -53,6 +53,11 @@ git checkout claude/liv-ay-world-proposal-review-vlp5ly && git pull
 
 **이 스크립트를 돌리지 않으면 W-1이 `CS0246: ScenePayload`로 실패한다.**
 
+**끝낼 때: `./ci.sh`를 돌린다.** Unity Assets에 코드를 추가하면 `tools/unity-compile-check`가
+스텁으로 컴파일하는데, Unity에는 있고 스텁에는 없는 API를 쓰면 **Unity는 통과하고 컨테이너
+CI는 실패한다.** 실제로 W-9의 `W9BuildMenu.cs`가 그렇게 깨뜨렸다(빌드 API 7개 미정의).
+스텁을 채우는 것이 정답이며, 예외로 빼지 않는다.
+
 작업 전 커밋 상태를 깨끗이 둔다 — MCP의 에디터 조작 권한은 스크립트 편집·에셋 삭제까지
 닿는다 ([unity-mcp-setup](unity-mcp-setup.md) §5.2).
 

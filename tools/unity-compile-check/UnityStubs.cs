@@ -182,6 +182,7 @@ namespace UnityEngine
         public static string unityVersion => string.Empty;
         public static RuntimePlatform platform => RuntimePlatform.OSXEditor;
         public static string streamingAssetsPath => string.Empty;
+        public static string dataPath => string.Empty;
     }
 
     public class GUIStyle
@@ -238,6 +239,47 @@ namespace UnityEditor
     public class MenuItem : Attribute { public MenuItem(string path) { } }
 
     public static class AssetDatabase { public static void Refresh() { } }
+
+    public static class EditorUtility
+    {
+        public static void RevealInFinder(string path) { }
+    }
+
+    // 스탠드얼론 빌드 API (Editor 전용 빌드 메뉴가 쓴다)
+    public enum BuildTarget { StandaloneOSX }
+
+    [Flags]
+    public enum BuildOptions { None = 0, Development = 1, ConnectWithProfiler = 2, AllowDebugging = 4 }
+
+    public struct BuildPlayerOptions
+    {
+        public string[] scenes;
+        public string locationPathName;
+        public BuildTarget target;
+        public BuildOptions options;
+    }
+
+    public static class BuildPipeline
+    {
+        public static Build.Reporting.BuildReport BuildPlayer(BuildPlayerOptions options) => null;
+    }
+}
+
+namespace UnityEditor.Build.Reporting
+{
+    public enum BuildResult { Unknown, Succeeded, Failed, Cancelled }
+
+    public class BuildSummary
+    {
+        public BuildResult result;
+        public int totalErrors;
+        public TimeSpan totalTime;
+    }
+
+    public class BuildReport
+    {
+        public BuildSummary summary;
+    }
 }
 
 namespace UnityEditor.SceneManagement
