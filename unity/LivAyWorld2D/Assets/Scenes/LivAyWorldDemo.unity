@@ -323,6 +323,50 @@ Grid:
   m_CellGap: {x: 0, y: 0, z: 0}
   m_CellLayout: 0
   m_CellSwizzle: 0
+--- !u!1 &1338225851
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1338225853}
+  - component: {fileID: 1338225852}
+  m_Layer: 0
+  m_Name: __W7_FpsMeasure
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1338225852
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1338225851}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 0}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!4 &1338225853
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1338225851}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1379651383
 GameObject:
   m_ObjectHideFlags: 0
@@ -355,7 +399,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: LivAyWorld.View::LivAy.World.View.Unity2D.DebugInspector
   Show: 1
-  ShowStateHash: 1
+  ShowStateHash: 0
   Router: {fileID: 1379651385}
 --- !u!114 &1379651385
 MonoBehaviour:
@@ -382,7 +426,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 59271ef6119a6489d8771c81f2518548, type: 3}
   m_Name: 
   m_EditorClassIdentifier: LivAyWorld.View::LivAy.World.View.Unity2D.WorldViewRoot
-  WorldSpecPath: 
+  WorldSpecPath: perf-1k.world.json
   Width: 24
   Height: 24
   Seed: 1234
@@ -391,6 +435,7 @@ MonoBehaviour:
   GroundTilemap: {fileID: 831671063}
   BlockedTilemap: {fileID: 1751476067}
   EntityRoot: {fileID: 538721898}
+  AssetProfile: {fileID: 0}
 --- !u!4 &1379651387
 Transform:
   m_ObjectHideFlags: 0
@@ -642,3 +687,4 @@ SceneRoots:
   - {fileID: 2096293573}
   - {fileID: 1037854823}
   - {fileID: 1379651387}
+  - {fileID: 1338225853}

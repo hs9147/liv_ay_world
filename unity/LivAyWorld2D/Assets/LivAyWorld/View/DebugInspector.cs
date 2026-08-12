@@ -45,6 +45,7 @@ namespace LivAy.World.View.Unity2D
             RefreshHash(world);
 
             _sb.Clear();
+            _sb.AppendLine($"fps       : {(Time.deltaTime > 0f ? 1f / Time.deltaTime : 0f):F1}  ({Time.deltaTime * 1000f:F2} ms)");
             _sb.AppendLine($"mode      : {_root.Mode}   (Tab 전환)");
             _sb.AppendLine($"tick      : {_root.Tick}   @ {_root.TicksPerSecond} TPS");
             _sb.AppendLine($"entities  : live {world?.Entities.AliveCount ?? 0} / view {_root.VisibleEntityCount}");
@@ -53,8 +54,8 @@ namespace LivAy.World.View.Unity2D
             if (Router != null)
                 _sb.AppendLine($"input     : {Router.LastMessage}");
 
-            GUI.Box(new Rect(8, 8, 460, 116), string.Empty);
-            GUI.Label(new Rect(16, 12, 450, 110), _sb.ToString(), _style);
+            GUI.Box(new Rect(8, 8, 460, 132), string.Empty);
+            GUI.Label(new Rect(16, 12, 450, 126), _sb.ToString(), _style);
 
             var events = _root.RecentEvents;
             if (events.Count == 0)
