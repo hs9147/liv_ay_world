@@ -60,6 +60,7 @@ public static class Program
         ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
+        ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
@@ -529,6 +530,78 @@ public static class Program
         branch.RunTick();
         True(branch.Live.World.Tick > 0, "자식 Tick 진행");
         True(branch.BeginBranch().Ok, "자식에서 다시 분기");
+    }
+
+    /// <summary>
+    /// 소멸은 영구 삭제가 아니라 하역이다 — 되살리면 그때로 돌아간다. 단, 방문자는
+    /// 돌아오지 않는다: 비아토레는 그 사이 다른 세계에 있으므로 되살린 사본이 있으면
+    /// 같은 존재가 둘이 된다 (R-13).
+    /// </summary>
+    private static void UnloadRevive()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"livay-unload-{Guid.NewGuid():N}");
+        try
+        {
+            // (1) 왕복 충실도 — 방문자 없는 월드는 해시까지 그대로 돌아온다
+            var plain = CreateHost();
+            var agentScope = AgentScope();
+            plain.Live.Bus.Execute(SpawnCmd("w1", 4, 4), new ExecScope(
+                new ActorRef(ActorKind.System, "seed"), "trace-seed"));
+            plain.RunTick();
+            plain.RunTick();
+            long tickBefore = plain.Live.World.Tick;
+            ulong hashBefore = plain.Live.World.ComputeStateHash();
+
+            string dirA = Path.Combine(root, "a");
+            LivAy.World.View.Headless.Persistence.WorldArchive.Unload(plain, dirA);
+            plain = null!;   // 소멸 = 참조 해제
+
+            var revived = LivAy.World.View.Headless.Persistence.WorldArchive.Revive(dirA);
+            Eq(tickBefore, revived.Live.World.Tick, "부활 후 Tick 일치");
+            Eq(hashBefore, revived.Live.World.ComputeStateHash(), "부활 후 StateHash 일치");
+            True(revived.EnterPlayMode().Ok, "부활한 월드는 온전히 동작한다");
+            revived.RunTick();
+
+            // (2) 방문자는 돌아오지 않는다
+            var visited = CreateHost();
+            var user = new ExecScope(new ActorRef(ActorKind.User, "viatore"), "trace-v");
+            visited.Live.Bus.Execute(SpawnCmd("w2", 6, 6), agentScope);
+            var viatore = visited.Live.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = "vv", Type = CoreCommands.SpawnEntity, Source = user.Actor,
+                Payload = new SpawnEntityPayload
+                {
+                    RegionId = "main", Pos = new GridPos(2, 2),
+                    Components =
+                    {
+                        new Ownership
+                        {
+                            OwnerType = VisitorPresence.PlayerOwnerType, OwnerId = "viatore-hs",
+                        },
+                    },
+                },
+            }, user).CreatedEntities[0];
+            visited.RunTick();
+            int aliveBefore = visited.Live.World.Entities.AliveCount;
+
+            string dirB = Path.Combine(root, "b");
+            LivAy.World.View.Headless.Persistence.WorldArchive.Unload(visited, dirB);
+
+            var back = LivAy.World.View.Headless.Persistence.WorldArchive.Revive(dirB);
+            True(!back.Live.World.Entities.IsAlive(viatore), "되살린 세계에 비아토레가 없다");
+            Eq(0, CountPlayerOwned(back.Live.World), "플레이어 소유 엔티티 0");
+            Eq(aliveBefore - 1, back.Live.World.Entities.AliveCount, "세계의 나머지는 그대로");
+
+            // 기록 자체에는 남아 있다 — 지운 것이 아니라 되살릴 때 데려오지 않는 것이다
+            var (_, raw) = LivAy.World.View.Headless.Persistence.SaveStore
+                .ReadSnapshot(dirB, "initial");
+            Eq(1, CountPlayerOwned(raw), "스냅샷에는 비아토레가 기록돼 있다");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
     }
 
     private static GridPos PosOf(WorldState w, EntityId e) =>
