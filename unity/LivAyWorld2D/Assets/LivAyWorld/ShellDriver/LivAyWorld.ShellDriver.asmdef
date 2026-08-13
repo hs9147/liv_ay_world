@@ -1,0 +1,20 @@
+{
+  "name": "LivAyWorld.ShellDriver",
+  "rootNamespace": "LivAy.World.Shell.Unity2D.Driver",
+  "references": [
+    "LivAyWorld.Shell"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "LivAy.World.Kernel.dll",
+    "LivAy.World.Plugin.StoryAdapter.dll",
+    "Newtonsoft.Json.dll"
+  ],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

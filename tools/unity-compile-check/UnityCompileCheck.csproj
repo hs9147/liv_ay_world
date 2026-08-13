@@ -24,6 +24,7 @@
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\**\*.cs" LinkBase="View" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Editor\**\*.cs" LinkBase="Editor" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\**\*.cs" LinkBase="Shell" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\ShellDriver\**\*.cs" LinkBase="ShellDriver" />
   </ItemGroup>
 
   <ItemGroup>
