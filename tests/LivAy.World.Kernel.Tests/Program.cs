@@ -55,6 +55,7 @@ public static class Program
         ("Story: 검증 — 미등장 캐릭터·범위 밖 값·차단 셀", StoryValidation),
         ("Story: Event 필터 분류", StoryEventFilter),
         ("Story: backend 보고 — 통과 열거·요약 집계·이어받기 커서", StoryEventReport),
+        ("Shell: 보고 송신 — 커서 전진·실패 시 재전송·간극 통지", EventReportSending),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2556,6 +2557,106 @@ public static class Program
                 $"사본이 있다: {copy} — 없으면 ./unity/sync-kernel-dll.sh");
             Eq(File.ReadAllText(sourcePath), File.ReadAllText(copyPath),
                 $"{Path.GetFileName(source)}: 사본이 원본과 일치 — 갈렸으면 ./unity/sync-kernel-dll.sh");
+        }
+    }
+
+    /// <summary>
+    /// 앱 셸 송신의 커서 규칙 (D-1). 전송 수단은 대역으로 갈아 끼운다 — 검증 대상은
+    /// 조립이고, 실제 HTTP는 이 뒤에 있다.
+    ///
+    /// 규칙 둘: <b>성공했을 때만 전진</b>하고, 전진 대상은 우리가 보낸 `toSeq`가 아니라
+    /// <b>서버가 돌려준 `storedToSeq`</b>다.
+    /// </summary>
+    private static void EventReportSending()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-send");
+
+        var transport = new FakeTransport();
+        var warnings = new List<string>();
+        var sender = new LivAy.World.Shell.Unity2D.EventReportSender(
+            transport, cursor: rt.World.EventSeq, warn: warnings.Add);
+
+        // 담을 것이 없으면 보내지 않는다
+        True(sender.FlushAsync(rt.World).GetAwaiter().GetResult(), "빈 구간도 성공으로 본다");
+        Eq(0, transport.Posts.Count, "보낼 것이 없으면 전송하지 않는다");
+        Eq(1, sender.SkippedCount, "건너뛴 횟수가 센다");
+
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            rt,
+            LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(Path.Combine(root, dir + "s01-the-name.scene.json")),
+            scope);
+
+        // 전송 실패 — 커서를 전진시키지 않는다
+        long before = sender.Cursor;
+        transport.FailNext = true;
+        True(!sender.FlushAsync(rt.World).GetAwaiter().GetResult(), "전송 실패는 false");
+        Eq(before, sender.Cursor, "실패하면 커서가 그대로 — 다음에 같은 구간을 다시 보낸다");
+        True(warnings.Any(w => w.Contains("post failed")), "실패를 알린다");
+
+        // 재전송 성공 — 서버가 돌려준 커서를 따른다.
+        // 서버가 한 칸 뒤처진 값을 준 경우로 잡는다(현실적인 발산) — 999처럼 앞선 값을
+        // 주면 이후 구간이 비어 다음 단계가 아무것도 보내지 않는다.
+        long serverCursor = rt.World.EventSeq - 1;
+        transport.NextStoredToSeq = serverCursor;
+        True(sender.FlushAsync(rt.World).GetAwaiter().GetResult(), "재전송 성공");
+        Eq(serverCursor, sender.Cursor, "우리 toSeq가 아니라 서버의 storedToSeq를 따른다");
+
+        // 보낸 본문이 계약 형태인가 — 통과분 열거 + 요약
+        var sent = System.Text.Json.Nodes.JsonNode.Parse(transport.Posts[^1])!.AsObject();
+        Eq("H-830512", (string?)sent["worldId"], "worldId");
+        True(((System.Text.Json.Nodes.JsonArray)sent["events"]!).Count >= 9,
+            "통과 이벤트가 담긴다");
+        True(sent["summary"] != null, "summary 필드가 있다");
+        True(sent["events"]![0]!["seq"] != null && sent["events"]![0]!["type"] != null,
+            "이벤트 항목에 seq·type이 있다");
+
+        // 간극 통지 — 서버가 알려 주면 삼키지 않는다
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "after", Type = CoreCommands.SetGlobal, Source = scope.Actor,
+            Payload = new SetGlobalPayload { Key = "story.flag.x", Value = "1" },
+        }, scope);
+        // story.* 는 통과 대상이 아니므로 REGION_ENTERED가 생기는 장면을 하나 더 적용한다
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            rt,
+            LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(Path.Combine(root, dir + "s02-audience.scene.json")),
+            scope);
+        warnings.Clear();
+        transport.NextGapDetected = true;
+        long gapCursor = rt.World.EventSeq;
+        transport.NextStoredToSeq = gapCursor;
+        True(sender.FlushAsync(rt.World).GetAwaiter().GetResult(), "간극이어도 성공은 성공");
+        True(warnings.Any(w => w.Contains("gap")), "간극을 알린다 — 서버는 메울 수 없다");
+        Eq(gapCursor, sender.Cursor, "간극이어도 커서는 서버 값을 따른다");
+    }
+
+    private sealed class FakeTransport : LivAy.World.Shell.Unity2D.IEventReportTransport
+    {
+        public List<string> Posts = new();
+        public bool FailNext;
+        public long NextStoredToSeq = -1;
+        public bool NextGapDetected;
+
+        public Task<string> PostAsync(string json)
+        {
+            if (FailNext)
+            {
+                FailNext = false;
+                throw new IOException("simulated transport failure");
+            }
+            Posts.Add(json);
+            long stored = NextStoredToSeq >= 0
+                ? NextStoredToSeq
+                : (long)System.Text.Json.Nodes.JsonNode.Parse(json)!["toSeq"]!;
+            NextStoredToSeq = -1;
+            bool gap = NextGapDetected;
+            NextGapDetected = false;
+            return Task.FromResult(
+                $"{{\"accepted\":true,\"storedToSeq\":{stored},\"gapDetected\":{(gap ? "true" : "false")},\"duplicate\":false}}");
         }
     }
 

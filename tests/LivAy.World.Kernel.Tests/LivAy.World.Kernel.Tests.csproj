@@ -33,6 +33,10 @@
              Link="UnityWorldSpecLoader.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\ScenePayloadLoader.cs"
              Link="UnityScenePayloadLoader.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportCodec.cs"
+             Link="UnityEventReportCodec.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportSender.cs"
+             Link="UnityEventReportSender.cs" />
   </ItemGroup>
 
 </Project>
