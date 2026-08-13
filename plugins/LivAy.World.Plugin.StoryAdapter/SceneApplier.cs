@@ -4,6 +4,7 @@ using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Transactions;
 using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.Plugin.StoryAdapter
 {
@@ -216,6 +217,91 @@ namespace LivAy.World.Plugin.StoryAdapter
         public static readonly string[] SummaryOnlyEventTypes = { "ENTITY_MOVED" };
 
         public enum EventDisposition { Pass, SummaryOnly, Block }
+
+        /// <summary>
+        /// backend로 보낼 이벤트 요약 (schemas/story-adapter/event-report.schema.json).
+        /// <b>값 복사본이다</b> — <see cref="WorldEvent"/>는 링버퍼가 인스턴스를 재사용하므로
+        /// 참조를 Tick 경계 밖으로 들고 나가면 나중에 다른 이벤트로 덮인다
+        /// (성능가이드라인 §2.4).
+        /// </summary>
+        public sealed class EventReport
+        {
+            public string WorldId = "";
+            /// <summary>직전 전송의 <see cref="ToSeq"/> (배타). 최초는 0.</summary>
+            public long FromSeq;
+            /// <summary>담긴 마지막 이벤트의 seq (포함). 다음 전송의 커서다.</summary>
+            public long ToSeq;
+            public List<ReportedEvent> Events = new List<ReportedEvent>();
+            /// <summary>summaryOnly 이벤트의 타입별 개수. 개별 항목은 보내지 않는다.</summary>
+            public SortedDictionary<string, int> Summary =
+                new SortedDictionary<string, int>(StringComparer.Ordinal);
+        }
+
+        public sealed class ReportedEvent
+        {
+            public long Seq;
+            public long Tick;
+            public string Type = "";
+            public string? Entity;
+            public int? X, Y;
+            public SortedDictionary<string, string>? Data;
+        }
+
+        /// <summary>
+        /// <paramref name="afterSeq"/> 초과 이벤트에 event-filter 규칙을 적용해 보고를 만든다.
+        /// 통과분은 열거하고 summaryOnly는 개수만 센다. 차단분은 담기지 않는다.
+        ///
+        /// 링버퍼가 한 바퀴 돌면 오래된 이벤트는 사라진다 — 앱 셸이 충분히 자주 불러야
+        /// 유실되지 않는다. 반환된 <see cref="EventReport.ToSeq"/>를 다음 호출의
+        /// <paramref name="afterSeq"/>로 넘긴다.
+        ///
+        /// 전송은 하지 않는다 — 이 Plugin은 network 권한이 없다 (D-10). 직렬화·전송은
+        /// 앱 셸 소관이다 (D-09).
+        /// </summary>
+        public static EventReport BuildReport(WorldState world, long afterSeq)
+        {
+            var report = new EventReport
+            {
+                WorldId = world.Meta.WorldId,
+                FromSeq = afterSeq,
+                ToSeq = afterSeq,
+            };
+
+            foreach (var e in world.Events.All())
+            {
+                if (e.Seq <= afterSeq)
+                    continue;
+                if (e.Seq > report.ToSeq)
+                    report.ToSeq = e.Seq;
+
+                switch (Classify(e.Type))
+                {
+                    case EventDisposition.Pass:
+                        var copy = new ReportedEvent
+                        {
+                            Seq = e.Seq,
+                            Tick = e.Tick,
+                            Type = e.Type,
+                            Entity = e.Source?.ToString(),
+                        };
+                        if (e.HasPos)
+                        {
+                            copy.X = e.X;
+                            copy.Y = e.Y;
+                        }
+                        if (e.Data != null && e.Data.Count > 0)
+                            copy.Data = new SortedDictionary<string, string>(e.Data, StringComparer.Ordinal);
+                        report.Events.Add(copy);
+                        break;
+
+                    case EventDisposition.SummaryOnly:
+                        report.Summary.TryGetValue(e.Type, out int n);
+                        report.Summary[e.Type] = n + 1;
+                        break;
+                }
+            }
+            return report;
+        }
 
         public static EventDisposition Classify(string eventType)
         {

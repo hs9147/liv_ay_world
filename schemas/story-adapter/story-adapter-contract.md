@@ -84,9 +84,39 @@ backend `content_service._new_char_id()`가 `char_{uuid4().hex[:8]}`로 생성�
 
 [event-filter.json](event-filter.json) — `REGION_ENTERED`, `ENTITY_DESTROYED`, `story.*`, `interaction.*`만 통과, `ENTITY_MOVED`는 집계 요약만, 나머지 차단. 필터링 주체는 앱 셸 (Plugin은 network 권한 없음).
 
+### 산출물 4-b: Event 보고 페이로드 (2026-08-13, D-1 확정)
+
+[event-report.schema.json](event-report.schema.json) — 필터를 적용한 결과를 담는 형태다.
+
+| 필드 | 뜻 |
+|---|---|
+| `fromSeq` / `toSeq` | **이어받기 커서.** `fromSeq` 초과 ~ `toSeq` 이하. 다음 전송의 `fromSeq`가 이번 `toSeq`다 |
+| `events[]` | `pass` 통과분을 seq 오름차순으로 **열거** |
+| `summary{}` | `summaryOnly`의 **타입별 개수만**. 개별 항목은 보내지 않는다 — `ENTITY_MOVED`는 Tick마다 대량 발생한다 |
+
+`block`은 담기지 않는다.
+
+투영은 `SceneApplier.BuildReport(world, afterSeq)`가 한다 — 순수 변환이고 **값 복사본**이다
+(`WorldEvent`는 링버퍼가 인스턴스를 재사용하므로 참조를 들고 나가면 덮인다). 직렬화·전송은
+앱 셸 소관이다 (D-09/D-10).
+
+**유실 주의**: 이벤트 링버퍼가 한 바퀴 돌면 오래된 항목이 사라진다. 앱 셸이 충분히 자주
+불러야 하며, 그 주기는 전송 규약과 함께 정한다.
+
+### 산출물 4-c: 재등장 인물의 상태 (2026-08-13, D-2 확정)
+
+**backend가 재등장 시 전체 상태를 다시 보낸다.** World는 퇴장과 함께 잊는다 —
+`exit_scene`이 매핑까지 지우므로 재등장 인물은 새 엔티티이고 이전 감정·관계가 없다.
+
+이것이 맞는 동작이다: 상태의 권위는 backend에 있고, World가 떠난 인물의 상태를 붙들면
+**권위가 둘로 갈린다.** World 쪽 구현 변경은 없다.
+
+> **backend가 확인할 것**: 인물의 과거 상태를 실제로 보관하는가. 보관하지 않는다면 이
+> 결정이 성립하지 않으므로 어디에 둘지를 다시 정해야 한다.
+
 ## 미결 (backend 합의 필요)
 
 1. 앱 셸의 ScenePayload 구성 책임 위치 — Flutter(liv_ay_frontend)인지 Unity 앱 셸인지 (기획서 미결 #4와 연동)
-2. Event 요약의 backend 수신 엔드포인트 신설 여부 — 단방향(월드→스토리 피드백 없음)으로 정하면 구현이 크게 줄어든다.
+2. ~~Event 요약의 backend 수신 엔드포인트 신설 여부~~ — **확정 (2026-08-13, D-1)**: HTTP POST로 요약을 보낸다. 페이로드 계약은 [event-report.json](event-report.schema.json), 투영 구현은 `SceneApplier.BuildReport`. **backend가 만들 것은 이 스키마를 받는 엔드포인트 1개다.** 남은 것은 URL·인증 규약뿐.
    **여기에 딸린 질문**: 퇴장했던 인물이 다시 등장할 때 backend가 전체 상태를 다시 보내는가. World는 `exit_scene`과 함께 그 인물을 잊으므로(관계·감정 미보존), 보내지 않으면 인물이 백지 상태로 돌아온다. 상태의 권위가 backend에 있다는 원칙상 이것이 맞는 동작이지만, 재등장이 잦은 서사라면 backend 측 부담이 된다
 3. ~~characterId 체계가 콘텐츠 간 유일한지~~ → **해소 (2026-08-02)**: 전역 유일. 위 "characterId 체계" 참고

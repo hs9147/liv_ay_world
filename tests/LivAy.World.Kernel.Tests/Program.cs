@@ -54,6 +54,7 @@ public static class Program
         ("Story: 장면 적용 — cast 배치·재배치·상태·플래그", StorySceneApply),
         ("Story: 검증 — 미등장 캐릭터·범위 밖 값·차단 셀", StoryValidation),
         ("Story: Event 필터 분류", StoryEventFilter),
+        ("Story: backend 보고 — 통과 열거·요약 집계·이어받기 커서", StoryEventReport),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2318,6 +2319,77 @@ public static class Program
     /// ScenePayload JSON → 객체. <b>테스트 전용 하네스다</b> — 운영 경로가 아니다.
     /// 이 파서가 여기 있는 이유는 위 주석 참고.
     /// </summary>
+    /// <summary>
+    /// D-1 확정(2026-08-13)에 따른 backend 보고. 통과분은 열거, `summaryOnly`는 개수만,
+    /// 차단분은 담기지 않는다. `toSeq`는 다음 전송의 이어받기 커서다
+    /// (schemas/story-adapter/event-report.schema.json).
+    /// </summary>
+    private static void StoryEventReport()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-report");
+
+        long cursor = rt.World.EventSeq;
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            rt,
+            LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(Path.Combine(root, dir + "s01-the-name.scene.json")),
+            scope);
+
+        var report = LivAy.World.Plugin.StoryAdapter.SceneApplier.BuildReport(rt.World, cursor);
+
+        Eq("H-830512", report.WorldId, "worldId");
+        Eq(cursor, report.FromSeq, "fromSeq = 직전 커서");
+        True(report.ToSeq > report.FromSeq, "toSeq가 전진했다");
+
+        // [5회차] 실측과 같은 구성: REGION_ENTERED 7 + story.* + ENTITY_DESTROYED
+        int regionEntered = report.Events.Count(e => e.Type == LivAy.World.Kernel.Events.CoreEvents.RegionEntered);
+        Eq(7, regionEntered, "7인의 입실이 열거된다");
+        True(report.Events.Any(e => e.Type == LivAy.World.Kernel.Events.CoreEvents.EntityDestroyed), "아버지의 퇴장");
+        True(report.Events.Any(e => e.Type.StartsWith("story.")), "story.* 통과");
+        True(report.Events.All(e => e.Seq > report.FromSeq && e.Seq <= report.ToSeq),
+            "모든 항목이 커서 범위 안");
+        for (int i = 1; i < report.Events.Count; i++)
+            True(report.Events[i].Seq > report.Events[i - 1].Seq, "seq 오름차순");
+
+        // 차단분은 담기지 않는다
+        True(report.Events.All(e =>
+                LivAy.World.Plugin.StoryAdapter.SceneApplier.Classify(e.Type)
+                    == LivAy.World.Plugin.StoryAdapter.SceneApplier.EventDisposition.Pass),
+            "통과분만 열거된다");
+
+        // 이어받기 — 같은 커서로 다시 부르면 비어 있다
+        var again = LivAy.World.Plugin.StoryAdapter.SceneApplier.BuildReport(rt.World, report.ToSeq);
+        Eq(0, again.Events.Count, "이미 보낸 구간은 다시 담기지 않는다");
+        Eq(0, again.Summary.Count, "요약도 비어 있다");
+
+        // summaryOnly — ENTITY_MOVED는 개수만, 개별 항목은 열거되지 않는다
+        var mover = rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "mv-spawn", Type = CoreCommands.SpawnEntity, Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "cottage", Pos = new GridPos(1, 1),
+                Components = { new Movement { MilliTilesPerTick = 1000 } },
+            },
+        }, scope).CreatedEntities[0];
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "mv", Type = CoreCommands.MoveEntity, Source = scope.Actor,
+            Payload = new MoveEntityPayload { Entity = mover, Target = new GridPos(4, 1) },
+        }, scope);
+        long beforeMoves = rt.World.EventSeq;
+        rt.Simulator.RunTicks(3);
+
+        var moved = LivAy.World.Plugin.StoryAdapter.SceneApplier.BuildReport(rt.World, beforeMoves);
+        True(moved.Summary.TryGetValue(LivAy.World.Kernel.Events.CoreEvents.EntityMoved, out int movedCount) && movedCount >= 3,
+            $"ENTITY_MOVED가 개수로 집계된다 (집계 {movedCount})");
+        True(moved.Events.All(e => e.Type != LivAy.World.Kernel.Events.CoreEvents.EntityMoved),
+            "ENTITY_MOVED 개별 항목은 열거되지 않는다");
+    }
+
     private static LivAy.World.Plugin.StoryAdapter.ScenePayload LoadScene(string path) =>
         LoadSceneJson(File.ReadAllText(path));
 

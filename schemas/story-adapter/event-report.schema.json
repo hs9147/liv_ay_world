@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/story-adapter/event-report.schema.json",
+  "title": "EventReport v1",
+  "description": "앱 셸 → backend 이벤트 요약 (설계서 §10.2 ④, D-1 2026-08-13 확정). event-filter.json 규칙을 적용한 결과다. 통과 이벤트는 열거하고 summaryOnly는 개수만 집계한다. 전송은 앱 셸 담당 (D-10) — Plugin은 network 권한이 없다.",
+  "type": "object",
+  "properties": {
+    "worldId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fromSeq": {
+      "type": "integer",
+      "description": "직전 전송의 toSeq. 이 값 초과분만 담긴다 (배타). 최초 전송은 0."
+    },
+    "toSeq": {
+      "type": "integer",
+      "description": "이 보고에 담긴 마지막 이벤트의 seq (포함). 다음 전송의 fromSeq가 된다 — 이어받기 커서다."
+    },
+    "events": {
+      "type": "array",
+      "description": "event-filter.json의 pass 규칙을 통과한 이벤트. 발생 순서(seq 오름차순).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer"
+          },
+          "tick": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "entity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "발생 주체 EntityId 표기 (\"e{Index}g{Generation}\"). 없으면 null."
+          },
+          "x": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "y": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "data": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "이벤트별 부가 값. 키 정렬 순서는 결정적이다."
+          }
+        },
+        "required": [
+          "seq",
+          "tick",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "summaryOnly 이벤트의 타입별 개수. 개별 항목은 보내지 않는다 (ENTITY_MOVED가 Tick마다 대량 발생하므로).",
+      "additionalProperties": {
+        "type": "integer"
+      }
+    }
+  },
+  "required": [
+    "worldId",
+    "fromSeq",
+    "toSeq",
+    "events",
+    "summary"
+  ],
+  "additionalProperties": false
+}
