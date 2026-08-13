@@ -585,6 +585,48 @@ Unity 2D Client                          liv_ay_backend (기존)
 - **LLM API 키는 클라이언트에 내장하지 않는다.** Control Plane의 LLM 호출(Interpreter/Planner)은 backend의 프록시 엔드포인트를 경유한다. Harness의 Tool 실행 루프는 로컬에서 돈다.
 - Headless 구성: Unity View만 제외하고 동일 (CI·자동 검증용).
 
+## 13.1-b world API 분리 (2026-08-13 확정, ADR-019)
+
+위 그림의 "backend" 한 덩어리는 실제로 **배포 단위 4개**다 —
+`liv_ay_backend`의 [서버 분산 체제](../../liv_ay_studio/docs/server-decomposition-plan-v1.0.md)가
+`livay-app-api` · `livay-studio-api` · `livay-media-api` · `livay-export-workers`로 확정해 뒀다.
+**world는 그 다섯째가 된다.**
+
+```
+liv_ay_backend/app/
+├── domains/world/            ← 신규 도메인
+└── entrypoints/world_api.py  ← 신규 조립 → Dockerfile.world → livay-world-api
+```
+
+**분리는 배포 분리이지 저장소 분리가 아니다.** studio가 그렇게 했다 — 코드는 모노레포에
+두고 entrypoint가 라우터를 조립해 컨테이너를 따로 빌드한다(모듈러 모놀리스).
+
+### 왜 필요했나 — 주인 없는 책임이 있었다
+
+§8의 Control Plane은 `WorldAgentService`(에이전트 루프)**뿐**이다. 이번에 확정된 것들이
+요구하는 계층은 그것이 아니고, 아키텍처에 정의돼 있지 않았다:
+
+| 책임 | 근거 |
+|---|---|
+| 세계 목록·메타데이터, 분기 계보 | R-5 분기 발행 — 자식 세계의 소유·목록화는 호출자 소관 |
+| 소유·위임 (도미너스/미니스터) | R-1, 멀티플레이 |
+| 하역·부활 트리거 | "서버 최적화가 월드의 소멸을 주관한다" — **서버를 전제한다** |
+| 이동 허용 판단, 순서 강제 | D-3 ①②③ (커널은 월드 1개만 안다) |
+| 동시 활성 월드 예산 | K-11 |
+
+특히 소멸과 멀티플레이는 **§13.1 MVP 배치가 상정하지 않은 서버를 요구한다** — 클라이언트가
+자기 자신의 소멸을 "서버 최적화"로 주관할 수 없다. §13.2의 분리 조건("다수 World Server
+인스턴스")이 이미 충족된 셈이다.
+
+### 이 저장소가 지켜야 하는 것 (backend 규칙에서 따라온다)
+
+| 규칙 | 이쪽에 미치는 영향 |
+|---|---|
+| **서비스 간 동기 HTTP 금지** (공유 데이터 계층·Cloud Tasks 경유) | Event 보고는 **Unity 앱 셸 → `livay-world-api`** 한 홉이 우리 계약이다. world-api → story_manager는 backend 내부 문제이고 Firestore/Cloud Tasks를 탄다 |
+| **도메인 간 직접 import 금지** | `domains/world/`는 `domains/game/story_manager`를 부를 수 없다. 위와 같은 결론 |
+| **인증은 각 서비스 자체 검증** (Firebase ID Token) | 인증 게이트웨이가 필요 없다 — world-api가 직접 검증한다 |
+| 데이터 계층 비분리 (Firestore 단일 원천) | 세계 목록·계보를 world 전용 DB에 두지 않는다 |
+
 ## 13.2 후속 분리 조건
 
 Agent 부하와 Simulation 부하의 독립 확장 필요, 외부 A2A 트래픽 증가, 물리적 보안 경계 필요, 다수 World Server 인스턴스 — 이 조건이 확인될 때만 서비스 분리를 검토한다 (Agent Service / World Server / Asset Service). MVP 범위가 아니다.
@@ -696,6 +738,7 @@ Story Adapter Plugin, NarrativeState, backend 연동, Movement/Interaction Plugi
 | **ADR-016** | **Transaction 의미론**: Edit/Play 모드 분리, Staging Snapshot 기반 Commit/Rollback, Transaction 중 플레이어 Command 거절, 중첩 미지원 | 신규 (§6.4) |
 | **ADR-017** | **구현 언어·위치**: C#/.NET (Kernel·Control·Headless) + Unity(View). 구현은 `liv_ay_world` 저장소. `liv_ay_runtime`은 보드게임 라인 전용 | 신규 (§1.2) |
 | **ADR-018** | **LLM 호출 경로**: API 키는 backend 보관. Control Plane의 LLM 호출은 backend 프록시 경유 | 신규 (§13.1) |
+| **ADR-019** | **world API는 배포 단위로 분리**: `liv_ay_backend` 모노레포에 `domains/world/` + `entrypoints/world_api.py`를 두고 **`livay-world-api`** 컨테이너로 배포한다 (studio-api 선례). 저장소는 나누지 않는다 | 신규 (§13.1, 2026-08-13) |
 
 ---
 
