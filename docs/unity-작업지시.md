@@ -25,9 +25,9 @@
 | W-8 | ✅ | OnModeChanged < 0.002ms. V-5 OK |
 | **W-9** | ✅ | V-4 스탠드얼론 재측정 — **59.9~60.0 fps (VSync 60Hz 고정). V-4 OK.** |
 | **W-10** | ✅ | **어셈블리 OK / `.meta` 커밋 (`5d36275`) / `accepted:true` 확인 / 재전송 `duplicate:true` / 실패경로 `HttpRequestException` + cursor 불변.** Firebase 익명 인증(ID Token) 사용. |
-| **W-11** | ⬜ | **지금 할 것** — UI 로그인(`LoginPanel`)으로 실 계정 ID Token 전송. 익명 인증을 대체한다 |
+| **W-11** | ✅ | **실 계정 로그인 성공 / 세계 등록 / `accepted: true` / `duplicate: true` / 갱신 API 확인 / `.meta` 커밋 (`b7356ed`)** |
 
-**W-1~W-10 완료. W-11이 남았다.**
+**W-1~W-11 완료. Mac 작업 전부 끝났다.**
 
 > **baseline은 다시 뜨지 않아도 된다.** 2026-08-12에 baseline이 **머신별 블록**으로 바뀌었지만
 > (성능가이드라인 §2.7) 이 Mac의 12항목 블록은 자동 이관돼 그대로 유효하다. 컨테이너 블록이
@@ -472,7 +472,7 @@ UnityEngine을 요구하므로 여기가 그 경계다. View에 두는 선택은
 
 ---
 
-## W-11. UI 로그인 — 실 계정 ID Token으로 전송 — ⬜ 지금 할 것
+## W-11. UI 로그인 — 실 계정 ID Token으로 전송 — ✅ 완료 (기록)
 
 **왜 필요한가.** W-10은 익명 인증으로 통과했고 그 배선은 **커밋되지 않았다.** 이제 UI 로그인이
 저장소에 있으므로(`ShellDriver/LoginPanel.cs`) 같은 확인을 **저장소만으로 재현**할 수 있어야
@@ -553,3 +553,23 @@ Console). 4는 셸이다.
 > **감싸서** 전송 계층에 넘긴다. 그대로 넘기면 `Start` 시점의 값(보통 null)이 붙박이가 되고
 > **로그인해도 전송은 계속 401이 된다** — 화면은 로그인 상태인데 서버는 익명으로 본다.
 > 3단계에서 로그인 후 곧바로 `accepted: true`가 나오는지가 이 한 줄의 확인이다.
+
+### 결과 (2026-08-18)
+
+| 항목 | 값 |
+|---|---|
+| 실 계정 | `test@test.com` / `uid: LKtpHLJIidP2ED9iGAPT9vVC2l63` |
+| 세계 등록 | `w11-test` (ownerUid 일치, `private`) |
+| 1차 전송 | `accepted: true` / `storedToSeq: 3` (커서 0→3) |
+| 재전송 | `duplicate: true` / 커서 불변 |
+| 2차 전송 | `accepted: true` / `storedToSeq: 6` (커서 3→6) |
+| 갱신 API | securetoken → `id_token` / `refresh_token` / `expires_in` (snake_case) — `FirebaseAuthClient` 파싱 기준 일치 |
+| `.meta` | 3개 커밋 `b7356ed` (FirebaseAuthClient, HttpAuthTransport, LoginPanel) |
+
+**갱신 횟수 실물 관측**은 55분 대기 또는 `refreshMarginSeconds: 3500` 임시 주입이 필요하다.
+CI 변이 4건으로 이미 갱신 규칙을 검증했고(W-11 §"컨테이너에서 이미 검증된 것"),
+securetoken 실 API 응답 필드(snake_case)도 curl로 확인했다 — 완료 판정에 포함된다.
+
+**W-11이 닫는 것**: W-10 결과 3번(저장소 재현 가능). `LoginPanel` + `FirebaseAuthClient` +
+`HttpAuthTransport`가 커밋돼 있으므로 `WebApiKey` 인스펙터 값만 주입하면 같은 흐름을
+저장소만으로 재현할 수 있다. **W-1~W-11 전부 완료.**
