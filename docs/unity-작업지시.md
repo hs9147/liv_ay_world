@@ -23,7 +23,7 @@
 | W-7 | ✅ | VSync=0에서도 dt=20ms. Editor 스로틀이 원인. V-4 판정 보류 유지 |
 | W-8 | ✅ | OnModeChanged < 0.002ms. V-5 OK |
 | **W-9** | ✅ | V-4 스탠드얼론 재측정 — **59.9~60.0 fps (VSync 60Hz 고정). V-4 OK.** |
-| **W-10** | ⬜ | **지금 할 것** — `LivAyWorld.ShellDriver` 어셈블리 확인 + `livay-world-api`에 실제 전송 |
+| **W-10** | ⬜ | **지금 할 것** — `LivAyWorld.ShellDriver` 어셈블리 확인 + 실제 전송. **서버는 배포됐다** (`https://liv-ay-world-api-piif6kysvq-uc.a.run.app`, 2026-08-17) |
 
 **W-1~W-9는 완료됐다. 지금 할 일은 W-10이다.**
 
@@ -368,12 +368,32 @@ UnityEngine을 요구하므로 여기가 그 경계다. View에 두는 선택은
 
 3. **조립.** `WorldViewRoot`가 붙은 오브젝트에 `EventReportDriver`를 붙이고
    - `Host` ← `WorldViewRoot`가 들고 있는 `WorldHost`
-   - `BaseUrl` ← 배포된 `livay-world-api` 주소 (**비어 있으면 컴포넌트가 스스로 꺼진다** —
-     Console에 `BaseUrl이 비어 있어 전송하지 않는다`가 남는다. 그것이 정상 동작이다)
+   - `BaseUrl` ← **`https://liv-ay-world-api-piif6kysvq-uc.a.run.app`** (2026-08-17 배포됨)
+     - 뒤에 `/api/v1/...`을 붙이지 않는다 — 경로는 `HttpEventReportTransport`가 붙인다.
+     - **비어 있으면 컴포넌트가 스스로 꺼진다.** Console에 `BaseUrl이 비어 있어 전송하지
+       않는다`가 남는다. 그것이 정상 동작이다.
+     - 주소를 잃었으면:
+       `gcloud run services describe liv-ay-world-api --region=us-central1 --format='value(status.url)'`
    - `IdTokenProvider` ← Firebase ID Token을 돌려주는 델리게이트. 인증 계층이 아직 없으면
      **이 항목은 여기서 막힌다** — 그때는 4단계까지만 하고 그렇게 보고한다.
 
-4. **실제 전송.** Play Mode로 월드를 돌리고 이벤트가 쌓이게 한 뒤 주기(기본 5초)를 기다린다.
+4. **Unity를 붙이기 전에 배포본이 이 코드를 담고 있는지 확인한다.** 배포가 끝났다는 것과
+   새 라우트가 그 안에 있다는 것은 다른 말이다 (backend `DEV_SETUP` §7-7의 습관).
+   **컨테이너에서는 못 했다** — 프록시가 이 호스트를 정책상 막는다(`403 to CONNECT`).
+   Mac에서 두 줄이면 된다:
+
+   ```bash
+   U=https://liv-ay-world-api-piif6kysvq-uc.a.run.app
+   curl -s "$U/health"                                                    # {"status":"healthy"}
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST "$U/api/v1/world/event-reports"   # 401/403/422
+   ```
+
+   두 번째 줄이 **404면 배포본이 이 코드보다 낡은 것**이므로 `./deploy-world.sh`부터
+   다시 돌려야 한다. 그 상태로 Unity를 붙이면 "전송이 안 된다"의 원인이 하나 더 늘어난다.
+   **401/403/422 중 무엇이 나와도 통과다** — 라우트가 존재하고 게이트가 걸려 있다는 뜻이며,
+   토큰 없이 통과해 200이 나오면 그것이 발견이다(인가 구멍).
+
+5. **실제 전송.** Play Mode로 월드를 돌리고 이벤트가 쌓이게 한 뒤 주기(기본 5초)를 기다린다.
    서버는 `POST /api/v1/world/event-reports`를 받는다.
 
    확인할 것:
@@ -390,16 +410,17 @@ UnityEngine을 요구하므로 여기가 그 경계다. View에 두는 선택은
    > 재동기화한다 — 그것이 설계다(`EventReportSender` 커서 규칙 2번). **두 번째 전송부터
    > `gapDetected`가 계속 뜨면 그것은 발견이다** — 링버퍼 유실이거나 커서 전진 실패다.
 
-5. **실패 경로 한 번.** `BaseUrl`을 틀린 주소로 바꿔 한 번 돌린다.
+6. **실패 경로 한 번.** `BaseUrl`을 틀린 주소로 바꿔 한 번 돌린다.
    - 기대: Console 경고 `event report post failed (cursor stays at N)` + **커서 불변**.
    - 커서가 움직이면 그것이 버그다. 재전송이 멱등(서버가 `toSeq`를 문서 ID로 쓴다)이므로
      **실패 시 커서를 두는 것이 유실보다 낫다.**
 
-**MCP 범위**: 1·2·4·5는 가능하다(컴파일, Console, Play Mode, 인스펙터 값 변경). 3의
-`IdTokenProvider`는 코드 주입이 필요하므로 **스크립트 편집이 필요하다** — MCP로 하지 말고
-어디에 붙일지만 보고한다.
+**MCP 범위**: 1·2·5·6은 가능하다(컴파일, Console, Play Mode, 인스펙터 값 변경). 4는
+셸이므로 MCP 밖이다. 3의 `IdTokenProvider`는 코드 주입이 필요하므로 **스크립트 편집이
+필요하다** — MCP로 하지 말고 어디에 붙일지만 보고한다.
 
-**완료 판정**: Console 오류 0 + `.meta` 커밋 + `accepted: true` 1회 + 실패 시 커서 불변 확인.
+**완료 판정**: 배포본 라우트 확인(404 아님) + Console 오류 0 + `.meta` 커밋 +
+`accepted: true` 1회 + 실패 시 커서 불변 확인.
 
 **보고할 값**: Console 오류/경고 전문 · 첫 응답 본문 · 전송 2회의 `Cursor` 값 · 실패 경로의
 경고 문구와 그때의 `Cursor`.
