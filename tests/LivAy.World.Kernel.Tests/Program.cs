@@ -57,6 +57,7 @@ public static class Program
         ("Story: backend 보고 — 통과 열거·요약 집계·이어받기 커서", StoryEventReport),
         ("Shell: 보고 송신 — 커서 전진·실패 시 재전송·간극 통지", EventReportSending),
         ("Shell: 로그인 — 토큰 갱신 시점·응답 필드·겹침 방지", AuthTokenRefresh),
+        ("Shell: 세계 등록 — 한 번만·403은 재시도 금지·실패는 재시도", WorldRegistration),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2709,6 +2710,82 @@ public static class Program
         auth.SignOut();
         True(auth.CurrentToken == null && auth.Uid == null, "로그아웃하면 아무것도 남지 않는다");
         True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "로그아웃 후에는 갱신도 안 된다");
+    }
+
+    /// <summary>
+    /// 보고 전 세계 등록. **등록을 빠뜨리면 보고가 404로 조용히 영구 정지한다** — 커서는
+    /// 성공에만 전진하고 이벤트는 링버퍼에서 덮인다. 서버 등록은 "최초 사용 시점 upsert"로
+    /// 설계돼 있었는데 부르는 쪽이 없었다.
+    ///
+    /// 세 가지를 고정한다: 성공한 세계는 **다시 등록하지 않는다** / **403은 재시도하지
+    /// 않는다**(남의 세계이므로 기다려도 안 바뀐다) / 그 밖의 실패는 재시도한다.
+    /// </summary>
+    private static void WorldRegistration()
+    {
+        var transport = new FakeRegistryTransport();
+        var warnings = new List<string>();
+        var registrar = new LivAy.World.Shell.Unity2D.WorldRegistrar(transport, warn: warnings.Add);
+
+        True(!registrar.IsReady("w1"), "등록 전에는 준비되지 않았다");
+
+        // 성공 — 한 번만 부른다
+        True(registrar.EnsureRegisteredAsync("w1").GetAwaiter().GetResult(), "등록 성공");
+        True(registrar.IsReady("w1"), "준비됐다");
+        Eq(1, registrar.RegisterCalls, "한 번 불렀다");
+        True(registrar.EnsureRegisteredAsync("w1").GetAwaiter().GetResult(), "이미 됐으면 true");
+        Eq(1, registrar.RegisterCalls, "성공한 세계를 다시 등록하지 않는다 — 5초 주기로 서버를 때리면 안 된다");
+        var sent = System.Text.Json.Nodes.JsonNode.Parse(transport.Posts[0])!.AsObject();
+        Eq("w1", (string?)sent["worldId"], "worldId를 담는다");
+        Eq("private", (string?)sent["visibility"], "기본 공개 범위는 private");
+
+        // 재시도 대상 실패 — 등록 표시를 남기지 않는다
+        transport.FailNextStatus = 503;
+        True(!registrar.EnsureRegisteredAsync("w2").GetAwaiter().GetResult(), "실패는 false");
+        True(!registrar.IsReady("w2"), "실패한 세계는 준비되지 않았다");
+        True(warnings.Any(w => w.Contains("재시도")), "재시도할 실패임을 알린다");
+        True(registrar.EnsureRegisteredAsync("w2").GetAwaiter().GetResult(), "다음 주기에 다시 시도해 성공");
+        Eq(3, registrar.RegisterCalls, "재시도가 실제로 호출됐다");
+
+        // 403 — 남의 세계다. 재시도하지 않는다.
+        transport.FailNextStatus = 403;
+        True(!registrar.EnsureRegisteredAsync("w3").GetAwaiter().GetResult(), "403은 false");
+        True(registrar.IsForbidden("w3"), "거절로 기록한다");
+        int callsAfterForbidden = registrar.RegisterCalls;
+        True(!registrar.EnsureRegisteredAsync("w3").GetAwaiter().GetResult(), "다시 불러도 false");
+        Eq(callsAfterForbidden, registrar.RegisterCalls,
+            "403은 재시도하지 않는다 — 기다려도 소유자가 바뀌지 않는다");
+        True(warnings.Any(w => w.Contains("다른 소유자")), "이유를 알린다");
+
+        // 겹침 방지
+        var gate = new TaskCompletionSource<bool>();
+        transport.Gate = gate;
+        var first = registrar.EnsureRegisteredAsync("w4");
+        var second = registrar.EnsureRegisteredAsync("w4");
+        True(ReferenceEquals(first, second), "겹친 등록은 같은 작업을 공유한다");
+        gate.SetResult(true);
+        True(first.GetAwaiter().GetResult(), "등록 성공");
+        Eq(callsAfterForbidden + 1, registrar.RegisterCalls, "겹쳐 불렀어도 한 번만 등록한다");
+    }
+
+    private sealed class FakeRegistryTransport : LivAy.World.Shell.Unity2D.IWorldRegistryTransport
+    {
+        public List<string> Posts = new();
+        public int FailNextStatus;
+        public TaskCompletionSource<bool>? Gate;
+
+        public async Task<string> RegisterAsync(string json)
+        {
+            if (Gate != null)
+                await Gate.Task;
+            if (FailNextStatus != 0)
+            {
+                int status = FailNextStatus;
+                FailNextStatus = 0;
+                throw new LivAy.World.Shell.Unity2D.WorldRegistryException(status, "{}");
+            }
+            Posts.Add(json);
+            return "{\"worldId\":\"w\",\"ownerUid\":\"u1\",\"visibility\":\"private\"}";
+        }
     }
 
     private sealed class FakeClock
