@@ -56,6 +56,7 @@ public static class Program
         ("Story: Event 필터 분류", StoryEventFilter),
         ("Story: backend 보고 — 통과 열거·요약 집계·이어받기 커서", StoryEventReport),
         ("Shell: 보고 송신 — 커서 전진·실패 시 재전송·간극 통지", EventReportSending),
+        ("Shell: 로그인 — 토큰 갱신 시점·응답 필드·겹침 방지", AuthTokenRefresh),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2632,6 +2633,103 @@ public static class Program
         True(sender.FlushAsync(rt.World).GetAwaiter().GetResult(), "간극이어도 성공은 성공");
         True(warnings.Any(w => w.Contains("gap")), "간극을 알린다 — 서버는 메울 수 없다");
         Eq(gapCursor, sender.Cursor, "간극이어도 커서는 서버 값을 따른다");
+    }
+
+    /// <summary>
+    /// UI 로그인이 공급하는 ID Token의 수명 관리. **갱신이 이 클래스의 존재 이유다** —
+    /// ID Token은 1시간, 보고는 5초 주기이므로 갱신이 없으면 한 시간 뒤 전송이 전부 401이
+    /// 되고 커서는 성공에만 전진하므로 조용히 멈춘다.
+    ///
+    /// 세 가지를 고정한다: 여유분 안에 들어오기 전에는 갱신하지 않는다 / 갱신 응답은
+    /// **snake_case**다(로그인 응답과 필드 이름이 다르다) / 겹친 갱신은 하나로 합친다.
+    /// </summary>
+    private static void AuthTokenRefresh()
+    {
+        var clock = new FakeClock(DateTimeOffset.Parse("2026-08-17T00:00:00Z"));
+        var transport = new FakeAuthTransport();
+        var auth = new LivAy.World.Shell.Unity2D.FirebaseAuthClient(
+            transport, () => clock.Now, refreshMarginSeconds: 300);
+
+        True(auth.CurrentToken == null, "로그인 전에는 토큰이 없다");
+        True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "로그인 전 갱신은 false");
+
+        auth.SignInAsync("v@example.com", "pw").GetAwaiter().GetResult();
+        Eq("uid-1", auth.Uid, "uid를 받는다 — 세계 등록·소유 판정이 이 값으로 이뤄진다");
+        Eq("id-1", auth.CurrentToken, "로그인 응답은 camelCase(idToken)");
+        Eq(clock.Now.AddSeconds(3600), auth.ExpiresAt, "expiresIn이 만료 시각이 된다");
+
+        // 여유분 밖 — 갱신하지 않는다
+        clock.Now = clock.Now.AddSeconds(3000);   // 남은 600초 > 여유분 300초
+        True(!auth.NeedsRefresh, "아직 갱신 대상이 아니다");
+        True(auth.EnsureFreshAsync().GetAwaiter().GetResult(), "갱신 없이 true");
+        Eq(0, auth.RefreshCount, "부르지 않았다");
+        Eq("id-1", auth.CurrentToken, "토큰이 그대로");
+
+        // 여유분 안 — 갱신한다. 응답 필드는 snake_case다.
+        clock.Now = clock.Now.AddSeconds(400);    // 남은 200초 < 300초
+        True(auth.NeedsRefresh, "갱신 대상이다");
+        True(auth.EnsureFreshAsync().GetAwaiter().GetResult(), "갱신 성공");
+        Eq(1, auth.RefreshCount, "한 번 갱신했다");
+        Eq("id-2", auth.CurrentToken, "갱신 응답은 snake_case(id_token) — 같은 파서를 쓰면 null이 된다");
+        Eq(clock.Now.AddSeconds(3600), auth.ExpiresAt, "만료가 밀렸다");
+        Eq("refresh-2", transport.LastRefreshTokenSent,
+            "갱신에 쓴 refresh token은 로그인 응답에서 받은 것이다");
+
+        // 겹침 방지 — 응답을 붙잡아 두고 두 번 부른다
+        clock.Now = clock.Now.AddSeconds(3500);
+        var gate = new TaskCompletionSource<bool>();
+        transport.Gate = gate;
+        var first = auth.EnsureFreshAsync();
+        var second = auth.EnsureFreshAsync();
+        True(ReferenceEquals(first, second), "겹친 갱신은 같은 작업을 공유한다");
+        gate.SetResult(true);
+        True(first.GetAwaiter().GetResult(), "갱신 성공");
+        Eq(2, auth.RefreshCount, "겹쳐 불렀어도 한 번만 갱신한다");
+
+        // 갱신 실패 — 만료된 토큰을 들고 있지 않는다
+        clock.Now = clock.Now.AddSeconds(3500);
+        transport.FailRefresh = true;
+        True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "갱신 실패는 false");
+        True(auth.CurrentToken == null,
+            "실패하면 토큰을 버린다 — 들고 있으면 상태가 거짓말을 하고 전송은 401로 실패한다");
+
+        // 로그아웃 — 갱신 수단까지 버린다
+        auth.SignInAsync("v@example.com", "pw").GetAwaiter().GetResult();
+        auth.SignOut();
+        True(auth.CurrentToken == null && auth.Uid == null, "로그아웃하면 아무것도 남지 않는다");
+        True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "로그아웃 후에는 갱신도 안 된다");
+    }
+
+    private sealed class FakeClock
+    {
+        public DateTimeOffset Now;
+        public FakeClock(DateTimeOffset now) => Now = now;
+    }
+
+    private sealed class FakeAuthTransport : LivAy.World.Shell.Unity2D.IAuthTransport
+    {
+        public bool FailRefresh;
+        public TaskCompletionSource<bool>? Gate;
+        public string? LastRefreshTokenSent;
+
+        public Task<string> SignInAsync(string email, string password) => Task.FromResult(
+            "{\"localId\":\"uid-1\",\"idToken\":\"id-1\",\"refreshToken\":\"refresh-2\",\"expiresIn\":\"3600\"}");
+
+        public async Task<string> RefreshAsync(string refreshToken)
+        {
+            LastRefreshTokenSent = refreshToken;
+            // 붙잡아 두는 문(gate)은 지우지 않는다 — 지우면 테스트가 들고 있는 참조와
+            // 어긋난다. 이미 열린 문은 다음 호출을 그냥 통과시킨다.
+            if (Gate != null)
+                await Gate.Task;
+            if (FailRefresh)
+            {
+                FailRefresh = false;
+                throw new IOException("simulated refresh failure");
+            }
+            // 갱신 응답은 snake_case다 (securetoken API).
+            return "{\"id_token\":\"id-2\",\"refresh_token\":\"refresh-3\",\"expires_in\":\"3600\"}";
+        }
     }
 
     private sealed class FakeTransport : LivAy.World.Shell.Unity2D.IEventReportTransport

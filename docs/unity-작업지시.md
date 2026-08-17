@@ -9,9 +9,9 @@
 
 ## 지금 할 것 (2026-08-12)
 
-**W-1~W-10 전부 완료 (2026-08-17).** 아래 절들은 무엇을 어떻게 쟀는지의 **기록**이며 다시
-실행할 필요가 없다. **Mac 측 미결 작업은 없다.** W-10의 통과가 말해 주지 않는 것 세 가지는
-W-10 절 마지막에 적었다.
+**W-1~W-10 완료 (2026-08-17).** 아래 절들은 무엇을 어떻게 쟀는지의 **기록**이며 다시
+실행할 필요가 없다. W-10의 통과가 말해 주지 않는 것 세 가지는 W-10 절 마지막에 적었고,
+**그중 3번(저장소 재현 가능)을 닫는 것이 W-11**이다 — 지금 할 일이다.
 
 | # | 상태 | 결과 |
 |---|---|---|
@@ -25,8 +25,9 @@ W-10 절 마지막에 적었다.
 | W-8 | ✅ | OnModeChanged < 0.002ms. V-5 OK |
 | **W-9** | ✅ | V-4 스탠드얼론 재측정 — **59.9~60.0 fps (VSync 60Hz 고정). V-4 OK.** |
 | **W-10** | ✅ | **어셈블리 OK / `.meta` 커밋 (`5d36275`) / `accepted:true` 확인 / 재전송 `duplicate:true` / 실패경로 `HttpRequestException` + cursor 불변.** Firebase 익명 인증(ID Token) 사용. |
+| **W-11** | ⬜ | **지금 할 것** — UI 로그인(`LoginPanel`)으로 실 계정 ID Token 전송. 익명 인증을 대체한다 |
 
-**W-1~W-10 전부 완료.**
+**W-1~W-10 완료. W-11이 남았다.**
 
 > **baseline은 다시 뜨지 않아도 된다.** 2026-08-12에 baseline이 **머신별 블록**으로 바뀌었지만
 > (성능가이드라인 §2.7) 이 Mac의 12항목 블록은 자동 이관돼 그대로 유효하다. 컨테이너 블록이
@@ -468,3 +469,87 @@ UnityEngine을 요구하므로 여기가 그 경계다. View에 두는 선택은
 > **부수 확인**: Mac이 `SceneApplier.EventReport`가 DLL에 없어 한 번 막혔다. DLL은
 > gitignore이므로 저장소 문제가 아니다 — §0의 `git pull && ./unity/sync-kernel-dll.sh`
 > **순서**를 지키면 나지 않는다. pull이 새 코드를 들여왔는데 DLL이 낡은 채였던 것이다.
+
+---
+
+## W-11. UI 로그인 — 실 계정 ID Token으로 전송 — ⬜ 지금 할 것
+
+**왜 필요한가.** W-10은 익명 인증으로 통과했고 그 배선은 **커밋되지 않았다.** 이제 UI 로그인이
+저장소에 있으므로(`ShellDriver/LoginPanel.cs`) 같은 확인을 **저장소만으로 재현**할 수 있어야
+한다. 그것이 W-10 결과 3번을 닫는 유일한 방법이다.
+
+### 컨테이너에서 이미 검증된 것 (다시 하지 않는다)
+
+`FirebaseAuthClient`는 엔진에 묶이지 않으므로 CI가 갱신 규칙을 검증한다 — 변이 4건으로
+죽여 확인했다:
+
+| 규칙 | 변이 |
+|---|---|
+| 갱신 응답은 **snake_case** (`id_token`/`expires_in`) | 로그인과 같은 camelCase로 파싱 → FAIL |
+| 만료 **전에** 갱신한다 (여유분 5분) | 만료 후에만 갱신 → FAIL |
+| 겹친 갱신은 하나로 합친다 | 가드 제거 → FAIL |
+| 갱신 실패 시 토큰을 **버린다** | 만료 토큰 유지 → FAIL |
+
+**남은 것은 실 Firebase와 실 UI뿐이다.**
+
+### 해야 할 것
+
+1. **Firebase 콘솔에서 이메일/비밀번호 공급자를 켠다.** 꺼져 있으면 로그인이
+   `OPERATION_NOT_ALLOWED`로 실패한다. 테스트 계정 하나를 만든다.
+
+2. **씬 조립.** `WorldViewRoot`가 붙은 오브젝트에 `LoginPanel`을 붙이고
+   - `WebApiKey` ← Firebase 콘솔의 **웹 API 키** (프로젝트 설정 → 일반).
+     **시크릿이 아니다**(클라이언트에 노출되는 값이며 통제는 서버 검증·보안 규칙이 한다).
+     그래도 **저장소에 커밋하지 않는다** — 인스펙터 값으로만 둔다.
+   - `Driver` ← 같은 오브젝트의 `EventReportDriver`
+   - `EventReportDriver.IdTokenProvider`는 **비워 둔다.** 로그인 성공 시 `LoginPanel`이 꽂는다.
+
+3. **로그인.** Play 진입 → 패널에 이메일·비밀번호 → `로그인`.
+   - 기대: `로그인: <uid>` + `토큰 만료: HH:mm:ss`가 뜬다.
+   - 실패하면 **이유가 그대로 뜬다**(`INVALID_PASSWORD` 등) — Firebase 본문을 뭉개지 않는다.
+
+4. **세계를 그 uid로 등록한다.** ⚠️ **이 단계를 빠뜨리면 전송이 404로 조용히 멈춘다**
+   (W-10 결과 1번). 패널에 뜬 uid의 토큰으로:
+
+   ```bash
+   TOKEN=<패널의 uid로 로그인한 ID Token>   # 콘솔 로그나 디버거에서 꺼낸다
+   U=https://liv-ay-world-api-piif6kysvq-uc.a.run.app
+   curl -s -X POST "$U/api/v1/world/worlds" -H "Authorization: Bearer $TOKEN" \
+        -H 'Content-Type: application/json' \
+        -d '{"worldId":"H-830512","visibility":"private"}'
+   ```
+
+   등록 라우트의 정확한 경로·본문은 `liv_ay_backend`의 `app/domains/world/routes/worlds.py`가
+   정본이다 — 위 줄이 맞지 않으면 그쪽을 따른다.
+
+5. **전송 확인.** W-10과 같은 판정이다: `accepted: true` · 커서 전진 · 재전송
+   `duplicate: true` · 커서 불변.
+
+6. **토큰 갱신을 실물로 한 번 본다.** ID Token은 1시간이고 여유분이 5분이므로
+   **55분쯤 지나면** 패널의 `갱신 N회`가 1로 오른다.
+   - 기다리기 어려우면 `LoginPanel`의 `FirebaseAuthClient` 생성에
+     `refreshMarginSeconds: 3500`을 임시로 넘겨 즉시 갱신을 유발한다. **되돌린다.**
+   - 기대: `갱신 N회`가 오르고 전송이 계속 `accepted: true`다. 갱신이 안 되면
+     한 시간 뒤 전송이 전부 401이 되고 **커서가 조용히 멈춘다** — 유실은 아니지만
+     보고가 끊긴다.
+
+7. **`.meta` 커밋** (신규 3개 + 변경분):
+   ```bash
+   git status --short unity/LivAyWorld2D/Assets/LivAyWorld/
+   git add unity/LivAyWorld2D/Assets/LivAyWorld/
+   git commit -m "chore: 로그인 3파일 meta 생성 (Unity)"
+   ```
+
+**MCP 범위**: 1은 콘솔(웹)이므로 밖이다. 2·3·5·6은 가능하다(인스펙터 값, Play Mode,
+Console). 4는 셸이다.
+
+**완료 판정**: 실 계정 로그인 성공 + 세계 등록 + `accepted: true` 1회 + `갱신 N회` 증가 확인
++ `.meta` 커밋.
+
+**보고할 값**: 패널에 뜬 uid · 첫 응답 본문 · 커서 2회 값 · `갱신 N회`가 오른 시점 ·
+로그인 실패를 한 번이라도 봤다면 그 문구.
+
+> **`EventReportDriver`가 한 줄 바뀌었다.** 토큰 공급자를 `() => IdTokenProvider?.Invoke()`로
+> **감싸서** 전송 계층에 넘긴다. 그대로 넘기면 `Start` 시점의 값(보통 null)이 붙박이가 되고
+> **로그인해도 전송은 계속 401이 된다** — 화면은 로그인 상태인데 서버는 익명으로 본다.
+> 3단계에서 로그인 후 곧바로 `accepted: true`가 나오는지가 이 한 줄의 확인이다.

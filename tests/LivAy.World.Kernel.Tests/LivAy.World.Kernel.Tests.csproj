@@ -37,6 +37,8 @@
              Link="UnityEventReportCodec.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportSender.cs"
              Link="UnityEventReportSender.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\FirebaseAuthClient.cs"
+             Link="UnityFirebaseAuthClient.cs" />
   </ItemGroup>
 
 </Project>

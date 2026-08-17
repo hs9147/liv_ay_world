@@ -48,7 +48,10 @@ namespace LivAy.World.Shell.Unity2D.Driver
                 enabled = false;
                 return;
             }
-            _transport = new HttpEventReportTransport(BaseUrl, IdTokenProvider);
+            // 공급자를 **감싸서** 넘긴다. 그대로 넘기면 Start 시점의 값(보통 null)이
+            // 붙박이가 되고, 이후 로그인이 꽂아 준 공급자가 반영되지 않는다 —
+            // 화면은 로그인 상태인데 전송은 계속 401이 된다.
+            _transport = new HttpEventReportTransport(BaseUrl, () => IdTokenProvider?.Invoke());
             _sender = new EventReportSender(_transport, cursor: 0, warn: Debug.LogWarning);
         }
 

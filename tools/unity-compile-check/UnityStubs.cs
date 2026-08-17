@@ -201,6 +201,10 @@ namespace UnityEngine
         public static GUISkin skin => null;
         public static void Box(Rect r, string text) { }
         public static void Label(Rect r, string text, GUIStyle style) { }
+        public static void Label(Rect r, string text) { }
+        public static bool Button(Rect r, string text) => false;
+        public static string TextField(Rect r, string text) => text;
+        public static string PasswordField(Rect r, string password, char mask) => password;
     }
 
     public class PropertyAttribute : Attribute { }
