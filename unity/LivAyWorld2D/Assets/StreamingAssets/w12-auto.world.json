@@ -1,0 +1,36 @@
+{
+  "schema": "world-spec",
+  "version": "1.0.0",
+  "worldId": "w12-auto",
+  "seed": 1234,
+  "spatialMode": "grid2d",
+  "regions": [
+    {
+      "id": "main",
+      "width": 24,
+      "height": 24,
+      "blocked": [
+        [
+          8,
+          8
+        ],
+        [
+          8,
+          9
+        ],
+        [
+          8,
+          10
+        ],
+        [
+          9,
+          8
+        ],
+        [
+          10,
+          8
+        ]
+      ]
+    }
+  ]
+}
