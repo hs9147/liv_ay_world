@@ -59,6 +59,9 @@ namespace LivAy.World.Shell.Unity2D
             _margin = TimeSpan.FromSeconds(refreshMarginSeconds);
         }
 
+        /// <summary>갱신 수단을 들고 있는가. 로그인 실패·갱신 실패 후에는 false다.</summary>
+        public bool IsSignedIn => _refreshToken != null;
+
         /// <summary>남은 수명이 여유분보다 적으면 갱신 대상이다.</summary>
         public bool NeedsRefresh => CurrentToken == null || _now() + _margin >= _expiresAt;
 
@@ -107,7 +110,13 @@ namespace LivAy.World.Shell.Unity2D
             {
                 // 만료된 토큰을 들고 있는 것보다 없는 것이 낫다 — 전송은 401로 실패하고
                 // 커서는 그대로 남는다(유실 아님). 들고 있으면 상태가 거짓말을 한다.
-                CurrentToken = null;
+                //
+                // **갱신 수단까지 버린다.** 남겨 두면 `NeedsRefresh`가 계속 참이라
+                // 호출자(매 프레임 도는 UI)가 실패한 갱신을 무한히 재시도한다. 세션을
+                // 끝내고 다시 로그인하게 하는 쪽이 맞다 — 일시적 망 오류에도 로그인
+                // 화면으로 내려가지만, 그 대가로 재시도 폭주가 구조적으로 불가능해진다.
+                // 백오프가 필요해지면 그때 넣는다.
+                SignOut();
                 return false;
             }
             RefreshCount++;

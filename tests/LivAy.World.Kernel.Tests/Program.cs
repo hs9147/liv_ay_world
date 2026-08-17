@@ -2686,12 +2686,23 @@ public static class Program
         True(first.GetAwaiter().GetResult(), "갱신 성공");
         Eq(2, auth.RefreshCount, "겹쳐 불렀어도 한 번만 갱신한다");
 
-        // 갱신 실패 — 만료된 토큰을 들고 있지 않는다
+        // 갱신 실패 — 만료된 토큰도, 갱신 수단도 들고 있지 않는다
         clock.Now = clock.Now.AddSeconds(3500);
         transport.FailRefresh = true;
+        int callsBefore = transport.RefreshCalls;
         True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "갱신 실패는 false");
         True(auth.CurrentToken == null,
             "실패하면 토큰을 버린다 — 들고 있으면 상태가 거짓말을 하고 전송은 401로 실패한다");
+        True(!auth.IsSignedIn, "갱신 수단도 버린다 — 남기면 호출자가 실패한 갱신을 무한 재시도한다");
+        True(!auth.EnsureFreshAsync().GetAwaiter().GetResult(), "두 번째 시도도 false");
+        Eq(callsBefore + 1, transport.RefreshCalls,
+            "재시도로 망을 두드리지 않는다 — 다시 로그인해야 한다");
+
+        // 로그인 실패 직후 — UI가 매 프레임 도는 자리이므로 갱신 대상이 아니어야 한다
+        var failed = new LivAy.World.Shell.Unity2D.FirebaseAuthClient(
+            new FakeAuthTransport(), () => clock.Now);
+        True(!failed.IsSignedIn, "로그인하지 않았으면 갱신 대상이 아니다");
+        True(failed.NeedsRefresh, "토큰이 없으니 NeedsRefresh 자체는 참이다 — 가드는 IsSignedIn이다");
 
         // 로그아웃 — 갱신 수단까지 버린다
         auth.SignInAsync("v@example.com", "pw").GetAwaiter().GetResult();
@@ -2711,6 +2722,7 @@ public static class Program
         public bool FailRefresh;
         public TaskCompletionSource<bool>? Gate;
         public string? LastRefreshTokenSent;
+        public int RefreshCalls;
 
         public Task<string> SignInAsync(string email, string password) => Task.FromResult(
             "{\"localId\":\"uid-1\",\"idToken\":\"id-1\",\"refreshToken\":\"refresh-2\",\"expiresIn\":\"3600\"}");
@@ -2718,6 +2730,7 @@ public static class Program
         public async Task<string> RefreshAsync(string refreshToken)
         {
             LastRefreshTokenSent = refreshToken;
+            RefreshCalls++;
             // 붙잡아 두는 문(gate)은 지우지 않는다 — 지우면 테스트가 들고 있는 참조와
             // 어긋난다. 이미 열린 문은 다음 호출을 그냥 통과시킨다.
             if (Gate != null)

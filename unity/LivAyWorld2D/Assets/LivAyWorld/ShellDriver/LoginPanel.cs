@@ -46,7 +46,10 @@ namespace LivAy.World.Shell.Unity2D.Driver
                 return;
             }
             // 만료 전에 갱신한다 — ID Token은 1시간이고 보고는 5초 주기다.
-            if (_client.NeedsRefresh)
+            // **로그인해 있을 때만** 시도한다. 로그인 실패 직후에도 `_client`는 살아
+            // 있으므로 이 가드가 없으면 매 프레임 갱신을 시도해 실패 문구가 로그인 실패
+            // 이유를 덮어쓴다.
+            if (_client.IsSignedIn && _client.NeedsRefresh)
                 _pending = Refresh();
         }
 
