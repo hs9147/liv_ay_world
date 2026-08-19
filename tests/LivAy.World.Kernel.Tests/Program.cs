@@ -60,6 +60,7 @@ public static class Program
         ("Shell: 세계 등록 — 한 번만·403은 재시도 금지·실패는 재시도", WorldRegistration),
         ("Shell: 재실 신고 — 이동은 진입 한 번·실패는 상태 불변", WorldPresenceReporting),
         ("계약: 지키지 못하는 Persistence.Save=false를 거절한다", PersistenceNotHonored),
+        ("Shell: 튜토리얼 장면 순차 적용 — 중복 방지·Edit 큐잉", SceneSequenceApply),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2599,6 +2600,21 @@ public static class Program
              "unity/LivAyWorld2D/Assets/StreamingAssets/authored-village.world.json"),
             ("tests/LivAy.World.Fixtures/world/perf-1k.world.json",
              "unity/LivAyWorld2D/Assets/StreamingAssets/perf-1k.world.json"),
+            // 튜토리얼 자산 — 세계 하나와 장면 6개
+            ("tests/LivAy.World.Fixtures/story/h-830512.world.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/h-830512.world.json"),
+            ("tests/LivAy.World.Fixtures/story/s01-the-name.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s01-the-name.scene.json"),
+            ("tests/LivAy.World.Fixtures/story/s02-audience.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s02-audience.scene.json"),
+            ("tests/LivAy.World.Fixtures/story/s03-mother-room.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s03-mother-room.scene.json"),
+            ("tests/LivAy.World.Fixtures/story/s04-mother-room-pontius.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s04-mother-room-pontius.scene.json"),
+            ("tests/LivAy.World.Fixtures/story/s05-heaven.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s05-heaven.scene.json"),
+            ("tests/LivAy.World.Fixtures/story/s06-possession.scene.json",
+             "unity/LivAyWorld2D/Assets/StreamingAssets/s06-possession.scene.json"),
         };
 
         foreach (var (source, copy) in pairs)
@@ -3023,6 +3039,78 @@ public static class Program
         }, scope);
         True(setRejected.Status != CommandStatus.Success, "나중에 붙이는 경로도 거절된다");
         Eq(ErrorCodes.PersistenceUnsupported, setRejected.ErrorCode, "같은 이유다");
+    }
+
+    /// <summary>
+    /// 저작된 장면을 순서대로 적용하는 앱 셸 경로. **파서와 적용기는 있는데 부르는 쪽이
+    /// 없었다** — 장면은 테스트 안에서만 세계에 닿았다. 여기가 그 호출자다.
+    ///
+    /// 셋을 고정한다: **순서대로** / **한 번만**(장면은 스폰과 상태 변경을 담으므로 두 번
+    /// 적용하면 인물이 둘이 되고 감정이 두 번 덮인다) / **Edit 중에는 전진하지 않는다**
+    /// (커널이 거절하고 앱 셸이 큐잉한다 — 설정 분석 §7).
+    /// </summary>
+    private static void SceneSequenceApply()
+    {
+        string root = FindRepoRoot();
+        string dir = "tests/LivAy.World.Fixtures/story/";
+        var rt = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-seq");
+
+        var scenes = new List<LivAy.World.Plugin.StoryAdapter.ScenePayload>();
+        foreach (var name in new[] { "s01-the-name", "s02-audience", "s03-mother-room" })
+            scenes.Add(LivAy.World.Shell.Unity2D.ScenePayloadLoader.Load(
+                Path.Combine(root, dir + name + ".scene.json")));
+
+        var warnings = new List<string>();
+        var seq = new LivAy.World.Shell.Unity2D.SceneSequence(scenes, warnings.Add);
+
+        Eq(scenes[0].SceneId, seq.NextSceneId, "첫 장면부터 간다");
+
+        // Edit 모드 — 적용하지 않고 커서도 두지 않는다 (큐잉)
+        host.EnterEditMode();
+        var held = seq.ApplyNext(host, scope);
+        True(held != null && !held.Applied, "Edit 중에는 적용되지 않는다");
+        Eq(ErrorCodes.WorldInEditMode, held.ErrorCode, "이유가 분명하다");
+        Eq(0, seq.AppliedCount, "적용된 장면 없음");
+        Eq(scenes[0].SceneId, seq.NextSceneId, "**커서가 그대로다** — 편집이 끝나면 같은 장면을 다시 시도한다");
+
+        True(host.EnterPlayMode().Ok, "편집 종료");
+
+        var first = seq.ApplyNext(host, scope);
+        True(first.Applied, $"첫 장면 적용: {first.ErrorCode}");
+        Eq(1, seq.AppliedCount, "하나 적용됐다");
+        Eq(scenes[1].SceneId, seq.NextSceneId, "다음으로 전진한다");
+        True(first.CommandsIssued > 0, "명령이 실제로 나갔다 — 세계에 닿았다");
+        int entitiesAfterFirst = host.Live.World.Entities.AliveCount;
+        True(entitiesAfterFirst > 0, "인물이 세계에 섰다");
+
+        // 나머지를 끝까지
+        while (!seq.IsComplete)
+        {
+            var r = seq.ApplyNext(host, scope);
+            True(r == null || r.Applied, $"적용 실패: {r?.ErrorCode}");
+        }
+        Eq(3, seq.AppliedCount, "세 장면 모두 적용");
+        True(seq.NextSceneId == null, "남은 장면이 없다");
+        True(seq.ApplyNext(host, scope) == null, "끝난 뒤에는 아무 일도 하지 않는다");
+
+        // 같은 sceneId가 두 번 들어오면 건너뛴다 — 두 번 적용하면 인물이 둘이 된다
+        var dup = new LivAy.World.Shell.Unity2D.SceneSequence(
+            new List<LivAy.World.Plugin.StoryAdapter.ScenePayload> { scenes[0], scenes[0] },
+            warnings.Add);
+        var rt2 = WorldSpecLoader.Load(Path.Combine(root, dir + "h-830512.world.json"));
+        rt2.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var host2 = new LivAy.World.Kernel.Transactions.WorldHost(rt2);
+
+        True(dup.ApplyNext(host2, scope).Applied, "첫 적용");
+        int after = host2.Live.World.Entities.AliveCount;
+        dup.ApplyNext(host2, scope);
+        Eq(after, host2.Live.World.Entities.AliveCount,
+            "두 번째는 건너뛴다 — 다시 적용하면 인물이 둘이 된다");
+        Eq(1, dup.AppliedCount, "적용 수는 하나");
+        True(warnings.Any(w => w.Contains("중복")), "건너뛴 것을 조용히 넘기지 않는다");
     }
 
     private sealed class FakeClock

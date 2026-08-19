@@ -1,0 +1,113 @@
+{
+  "schema": "world-spec",
+  "version": "1.0.0",
+  "worldId": "H-830512",
+  "seed": 830512,
+  "spatialMode": "grid2d",
+  "regions": [
+    {
+      "id": "cottage",
+      "width": 12,
+      "height": 10,
+      "blocked": [
+        [
+          0,
+          4
+        ],
+        [
+          1,
+          4
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          7,
+          4
+        ],
+        [
+          8,
+          4
+        ],
+        [
+          9,
+          4
+        ],
+        [
+          10,
+          4
+        ],
+        [
+          11,
+          4
+        ]
+      ],
+      "spawnPoints": [
+        {
+          "x": 3,
+          "y": 4
+        }
+      ],
+      "adjacentRegions": [
+        "yard"
+      ]
+    },
+    {
+      "id": "yard",
+      "width": 12,
+      "height": 6,
+      "adjacentRegions": [
+        "cottage",
+        "mansion"
+      ]
+    },
+    {
+      "id": "audience_hall",
+      "width": 16,
+      "height": 12,
+      "adjacentRegions": [
+        "mansion"
+      ]
+    },
+    {
+      "id": "mansion",
+      "width": 16,
+      "height": 12,
+      "adjacentRegions": [
+        "audience_hall",
+        "mother_room",
+        "yard"
+      ]
+    },
+    {
+      "id": "mother_room",
+      "width": 8,
+      "height": 8,
+      "adjacentRegions": [
+        "mansion"
+      ]
+    },
+    {
+      "id": "heaven",
+      "width": 8,
+      "height": 8
+    }
+  ],
+  "globals": {
+    "story.flag.name_revealed": "false",
+    "story.progress.name_revealed": "0"
+  }
+}

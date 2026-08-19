@@ -47,4 +47,10 @@ echo "복사 완료: $STREAMING/village-guard.world.json (지형만)"
 echo "복사 완료: $STREAMING/authored-village.world.json (엔티티 3개)"
 echo "복사 완료: $STREAMING/perf-1k.world.json (엔티티 1,000개 — V-4 측정용)"
 
+# 튜토리얼 자산 — 세계 하나와 장면 6개. **장면은 런타임이 만들지 않고 읽는다**
+# (생성은 저작 시점의 별개 일이다). SceneSequence가 이 순서대로 적용한다.
+cp tests/LivAy.World.Fixtures/story/h-830512.world.json "$STREAMING/"
+cp tests/LivAy.World.Fixtures/story/s0*.scene.json "$STREAMING/"
+echo "복사 완료: $STREAMING/h-830512.world.json + 장면 6개 (튜토리얼)"
+
 echo "Unity 에디터가 열려 있다면 자동으로 재임포트됩니다."

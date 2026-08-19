@@ -1,0 +1,17 @@
+{
+  "sceneId": "H-830512_s02_audience",
+  "regionId": "audience_hall",
+  "cast": [
+    { "characterId": "char_roy",  "templateId": "character.roy",  "spawn": { "x": 7, "y": 3 } },
+    { "characterId": "char_el",   "templateId": "character.el",   "spawn": { "x": 8, "y": 3 } },
+    { "characterId": "char_king", "templateId": "character.king", "spawn": { "x": 8, "y": 9 } },
+    { "characterId": "char_captain", "templateId": "character.crusade_captain", "spawn": { "x": 6, "y": 6 } }
+  ],
+  "stateDeltas": [
+    { "characterId": "char_el",  "emotions": { "joy": 0, "anger": 30, "sorrow": 90, "pleasure": 0 } },
+    { "characterId": "char_roy", "emotions": { "joy": 5, "anger": 70, "sorrow": 80, "pleasure": 0 },
+      "affinity": { "char_king": 20 }, "hostility": { "char_captain": 95 } }
+  ],
+  "progress": [{ "eventId": "title_restored", "value": 1 }],
+  "flags": [{ "flagId": "title_restored", "value": true }]
+}
