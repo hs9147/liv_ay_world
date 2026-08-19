@@ -26,9 +26,9 @@
 | **W-9** | ✅ | V-4 스탠드얼론 재측정 — **59.9~60.0 fps (VSync 60Hz 고정). V-4 OK.** |
 | **W-10** | ✅ | **어셈블리 OK / `.meta` 커밋 (`5d36275`) / `accepted:true` 확인 / 재전송 `duplicate:true` / 실패경로 `HttpRequestException` + cursor 불변.** Firebase 익명 인증(ID Token) 사용. |
 | **W-11** | ✅ | **실 계정 로그인 성공 / 세계 등록 / `accepted: true` / `duplicate: true` / 갱신 API 확인 / `.meta` 커밋 (`b7356ed`)** |
-| **W-12** | ⬜ | **지금 할 것** — 세계 등록 자동화 확인. **수동 등록 없이** `accepted: true`가 나오는지 |
+| **W-12** | ✅ | **수동 등록 없이 `accepted: true` (커서 0→20) / 재등록 없음(`RegisterCalls=1` 유지) / 403 경고 1회·반복 없음** |
 
-**W-1~W-11 완료. W-12가 남았다** (등록 자동화 — 컨테이너에서 붙였고 실물 확인만 남았다).
+**W-1~W-12 전부 완료. Mac 작업 남은 것 없음.**
 
 > **baseline은 다시 뜨지 않아도 된다.** 2026-08-12에 baseline이 **머신별 블록**으로 바뀌었지만
 > (성능가이드라인 §2.7) 이 Mac의 12항목 블록은 자동 이관돼 그대로 유효하다. 컨테이너 블록이
@@ -597,7 +597,7 @@ W-11이 이미 통과시켰다. 다음에 Unity를 열 때 **로그인을 한 �
 
 ---
 
-## W-12. 세계 등록 자동화 — 수동 등록 없이 통과하는가 — ⬜ 지금 할 것
+## W-12. 세계 등록 자동화 — 수동 등록 없이 통과하는가 — ✅ 완료 (기록)
 
 **왜 필요한가.** W-11은 **사람이 curl로 세계를 등록해서** 통과했다. 등록을 빠뜨리면 보고가
 404로 조용히 영구 정지하고 이벤트는 링버퍼에서 덮인다(W-10 결과 1번). 그 구멍을
@@ -647,3 +647,26 @@ W-11이 이미 통과시켰다. 다음에 Unity를 열 때 **로그인을 한 �
 > 주인이 "그 앱에서 먼저 로그인해 돌린 사람"이 된다. 튜토리얼(1인 플레이)에서는 맞지만,
 > studio의 `world` 노드가 소유자를 정하는 구조와는 아직 맞춰지지 않았다 — 그 정렬은
 > `WorldSpec.worldId` ↔ studio 노드 식별자 정렬과 같은 묶음의 일이다 (작업현황 §4).
+
+### 결과 (2026-08-19)
+
+| 항목 | 값 |
+|---|---|
+| 픽스처 | `w12-auto.world.json` (엔티티 3개, 처음 보는 worldId) |
+| 등록 | `RegisterCalls=1`, 수동 등록 없이 자동 성공 |
+| 첫 보고 | `accepted: true` (커서 0→20), 등록 후 다음 주기에 발생 |
+| 재등록 | 없음 — 여러 사이클 지나도 `RegisterCalls=1` 유지 |
+| 403 경로 | `w12-foreign.world.json`(별도 익명 계정으로 서버에 사전 등록) →<br>`world w12-foreign 등록 거절 — 다른 소유자의 세계다: world-api 403: {"detail":{"code":"WORLD_FORBIDDEN"}}` **1회만**, 그 뒤 55초 이상 조용함 |
+| `.meta` | 2개 커밋 `a520ee8` (`WorldRegistrar.cs`, `HttpWorldRegistryTransport.cs`) |
+
+**엔티티 0개 픽스처로는 검증이 불가능했다** — 초기 spawn은 이벤트를 발행하지 않고
+(`WorldSpec` 엔티티는 Command Log 미기록과 같은 이유), `ENTITY_MOVED`가 유일한
+summaryOnly 통과 이벤트라 엔티티가 움직여야 보고할 것이 생긴다. 첫 시도(village-guard
+기반, 엔티티 0)는 `Tick=1025`가 지나도 `EventCount=0`으로 조용했다 — W-3 방식대로
+`script-execute`로 이동 목표를 준 뒤에야 보고가 발생했다.
+
+**Editor 포커스 스로틀이 또 걸렸다(W-7과 같은 현상).** `EditorApplication.isFocused=False`인
+동안 `Time.time`이 진행되지 않아 Update 루프가 사실상 정지했다 — MCP 원격 조작(`activate`,
+`GameView.Focus()`)으로는 OS 레벨 포커스를 얻지 못했고(원격 스트리밍 클라이언트가 계속
+가져감), 사용자가 직접 Unity 창을 클릭한 뒤에야 `Time.time`이 정상 진행됐다. **자동 등록
+확인 자체는 이 지연과 무관하다** — 포커스가 있으면 등록·보고 모두 5초/10초 안에 끝난다.
