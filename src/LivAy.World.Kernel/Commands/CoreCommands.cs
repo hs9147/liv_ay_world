@@ -70,8 +70,13 @@ namespace LivAy.World.Kernel.Commands
             if (region.IsBlocked(p.Pos))
                 return (ErrorCodes.TileBlocked, $"position {p.Pos} is blocked in {p.RegionId}");
             foreach (var c in p.Components)
+            {
                 if (c is GridPosition)
                     return (ErrorCodes.InvalidArgs, "GridPosition은 spawn이 직접 부여한다");
+                var reject = RejectUnhonoredPersistence(c);
+                if (reject != null)
+                    return reject;
+            }
             return null;
         }
 
@@ -172,6 +177,9 @@ namespace LivAy.World.Kernel.Commands
                 return (ErrorCodes.EntityNotFound, $"entity not alive: {p.Entity}");
             if (p.Component is GridPosition)
                 return (ErrorCodes.InvalidArgs, "GridPosition은 move_entity로만 변경한다");
+            var persistenceReject = RejectUnhonoredPersistence(p.Component);
+            if (persistenceReject != null)
+                return persistenceReject;
             try { ctx.World.Components.StoreFor(p.Component); }
             catch (System.InvalidOperationException)
             {
@@ -179,6 +187,22 @@ namespace LivAy.World.Kernel.Commands
             }
             return null;
         }
+
+        /// <summary>
+        /// `Persistence.Save=false`를 거절한다. **스냅샷이 그 값을 아직 지키지 않는다** —
+        /// 받아 두고 무시하면 "저장되지 않는다"고 믿고 대량으로 만든 엔티티가 전부
+        /// 스냅샷에 실린다. 지키지 못할 약속을 받지 않는 쪽이 낫다.
+        ///
+        /// 구현하려면 인코드에서 엔티티를 빼는 것만으로는 부족하다 — Entity 테이블의
+        /// alive·free·generation을 함께 손봐야 하고(안 그러면 컴포넌트 없는 유령이 남는다),
+        /// 저장 경계를 사이에 둔 해시 대조의 비교 대상 정의도 바뀐다. 요구가 생기면 그때
+        /// 그 값을 치른다.
+        /// </summary>
+        private static (string, string)? RejectUnhonoredPersistence(IComponent c) =>
+            c is Domain.Components.Persistence { Save: false }
+                ? (ErrorCodes.PersistenceUnsupported,
+                   "Persistence.Save=false는 아직 스냅샷이 지키지 않는다 — 받아 두고 무시하지 않는다")
+                : ((string, string)?)null;
 
         private static void ExecuteSetComponent(CommandContext ctx, object payload, CommandResult result)
         {

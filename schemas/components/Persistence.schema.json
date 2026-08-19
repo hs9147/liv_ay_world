@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://livay.world/schemas/components/Persistence.schema.json",
   "title": "Persistence v1",
-  "description": "저장 대상 여부.",
+  "description": "저장 대상 여부. **현재 런타임은 save=false를 거절한다** — 스냅샷이 아직 그 값을 지키지 않으므로 받아 두고 무시하지 않는다 (PERSISTENCE_UNSUPPORTED).",
   "type": "object",
   "properties": {
     "save": {

@@ -59,6 +59,7 @@ public static class Program
         ("Shell: 로그인 — 토큰 갱신 시점·응답 필드·겹침 방지", AuthTokenRefresh),
         ("Shell: 세계 등록 — 한 번만·403은 재시도 금지·실패는 재시도", WorldRegistration),
         ("Shell: 재실 신고 — 이동은 진입 한 번·실패는 상태 불변", WorldPresenceReporting),
+        ("계약: 지키지 못하는 Persistence.Save=false를 거절한다", PersistenceNotHonored),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2971,6 +2972,57 @@ public static class Program
             Leaves.Add(worldId);
             return Task.FromResult("{}");
         }
+    }
+
+    /// <summary>
+    /// `Persistence.Save=false`는 스키마에 있고 `world.spawn`이 받아들이는 값인데
+    /// **스냅샷이 그 값을 지키지 않는다.** 받아 두고 무시하면 "저장되지 않는다"고 믿고
+    /// 대량으로 만든 엔티티가 전부 스냅샷에 실린다 — 믿음과 동작이 갈리는 자리다.
+    ///
+    /// 지키지 못할 약속은 받지 않는다. 구현하면 이 거절을 푼다.
+    /// </summary>
+    private static void PersistenceNotHonored()
+    {
+        var host = CreateHost();
+        var scope = new ExecScope(new ActorRef(ActorKind.System, "seed"), "trace-persist");
+
+        // save=true는 그대로 통한다 — 기본값이므로 기존 세계가 영향받지 않는다
+        var ok = host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "p-ok", Type = CoreCommands.SpawnEntity, Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main", Pos = new GridPos(1, 1),
+                Components = { new LivAy.World.Kernel.Domain.Components.Persistence { Save = true } },
+            },
+        }, scope);
+        Eq(CommandStatus.Success, ok.Status, $"save=true는 통과: {ok.ErrorCode}");
+
+        var rejected = host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "p-no", Type = CoreCommands.SpawnEntity, Source = scope.Actor,
+            Payload = new SpawnEntityPayload
+            {
+                RegionId = "main", Pos = new GridPos(2, 2),
+                Components = { new LivAy.World.Kernel.Domain.Components.Persistence { Save = false } },
+            },
+        }, scope);
+        True(rejected.Status != CommandStatus.Success, "save=false 스폰은 거절된다");
+        Eq(ErrorCodes.PersistenceUnsupported, rejected.ErrorCode, "이유가 분명하다");
+
+        // set_component 경로도 같은 게이트를 지난다
+        var entity = ok.CreatedEntities[0];
+        var setRejected = host.Live.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "p-set", Type = CoreCommands.SetComponent, Source = scope.Actor,
+            Payload = new SetComponentPayload
+            {
+                Entity = entity,
+                Component = new LivAy.World.Kernel.Domain.Components.Persistence { Save = false },
+            },
+        }, scope);
+        True(setRejected.Status != CommandStatus.Success, "나중에 붙이는 경로도 거절된다");
+        Eq(ErrorCodes.PersistenceUnsupported, setRejected.ErrorCode, "같은 이유다");
     }
 
     private sealed class FakeClock

@@ -60,6 +60,8 @@ namespace LivAy.World.Kernel.Commands
         public const string TxBranchOnly = "TX_BRANCH_ONLY";
         /// <summary>분기 발행에 이름이 없거나 부모와 같다 — 세계 둘이 한 정체성을 쓴다.</summary>
         public const string BranchIdRequired = "BRANCH_ID_REQUIRED";
+        /// <summary>스냅샷이 아직 지키지 않는 Persistence 값 — 받아 두고 무시하지 않는다.</summary>
+        public const string PersistenceUnsupported = "PERSISTENCE_UNSUPPORTED";
         public const string WorldInEditMode = "WORLD_IN_EDIT_MODE";
         public const string ValidationFailed = "VALIDATION_FAILED";
         public const string UnknownTool = "UNKNOWN_TOOL";
