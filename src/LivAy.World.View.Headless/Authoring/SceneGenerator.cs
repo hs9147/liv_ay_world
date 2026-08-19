@@ -35,6 +35,13 @@ public static class SceneGenerator
         /// <summary>배치를 정할 근거가 되는 서사 한 줄. LLM에 그대로 간다.</summary>
         public string Goal = "";
         public List<CastIntent> Cast = new();
+
+        /// <summary>
+        /// story_manager가 아는 값 — `charLinks`·`stateDeltas`·`progress`·`flags`·`exits`.
+        /// **생성기는 이것을 만들지 않고 그대로 옮긴다.** 지어내면 감정·사건 단계의 두 번째
+        /// 출처가 생기고, 둘이 갈렸을 때 어느 쪽이 맞는지 판단할 근거가 없다.
+        /// </summary>
+        public JsonObject? Story;
     }
 
     public sealed class GenerateResult
@@ -43,6 +50,13 @@ public static class SceneGenerator
         public string? Error;
         public JsonObject? Payload;
     }
+
+    /// <summary>
+    /// story_manager가 소유하는 필드. 좌표 축이 만드는 셋(`sceneId`·`regionId`·`cast`)은
+    /// 여기 없다 — 그것을 story 블록으로 덮어쓰려는 시도는 거절된다.
+    /// </summary>
+    private static readonly HashSet<string> StoryOwnedFields = new(StringComparer.Ordinal)
+        { "charLinks", "stateDeltas", "progress", "flags", "exits" };
 
     public static GenerateResult Generate(WorldState world, SceneIntent intent, ILlmClient llm)
     {
@@ -103,16 +117,23 @@ public static class SceneGenerator
             cast.Add(entry);
         }
 
-        return new GenerateResult
+        var payload = new JsonObject
         {
-            Ok = true,
-            Payload = new JsonObject
-            {
-                ["sceneId"] = intent.SceneId,
-                ["regionId"] = regionId,
-                ["cast"] = cast,
-            },
+            ["sceneId"] = intent.SceneId,
+            ["regionId"] = regionId,
+            ["cast"] = cast,
         };
+
+        // story_manager 소유 필드는 **그대로 옮긴다.** 계약이 additionalProperties=false이므로
+        // 모르는 키가 섞이면 파서 대조가 깨진다 — 알려진 것만 통과시키고 나머지는 거절한다.
+        foreach (var kv in intent.Story ?? new JsonObject())
+        {
+            if (!StoryOwnedFields.Contains(kv.Key))
+                return Fail($"story 블록에 알 수 없는 필드: '{kv.Key}'");
+            payload[kv.Key] = kv.Value?.DeepClone();
+        }
+
+        return new GenerateResult { Ok = true, Payload = payload };
     }
 
     /// <summary>LLM이 배치를 정하려면 지도를 알아야 한다 — 크기와 차단 셀을 준다.</summary>

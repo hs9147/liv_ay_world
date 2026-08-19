@@ -17,6 +17,8 @@ public static class SceneIntentLoader
         {
             SceneId = (string?)root["sceneId"] ?? "",
             Goal = (string?)root["goal"] ?? "",
+            // story_manager가 준 값. 생성기는 옮기기만 한다.
+            Story = root["story"]?.DeepClone()?.AsObject(),
         };
         foreach (var node in root["cast"]?.AsArray() ?? new JsonArray())
         {

@@ -3217,6 +3217,33 @@ public static class Program
             "칸을 차지하는 것은 몸 있는 인물 하나뿐이다");
         Eq(0, applyResult.Warnings.Count,
             $"거절 없이 적용된다: {string.Join(" / ", applyResult.Warnings)}");
+
+        // story_manager 소유 필드는 **만들지 않고 옮긴다.** 지어내면 감정·사건 단계의
+        // 두 번째 출처가 생기고, 둘이 갈렸을 때 어느 쪽이 맞는지 판단할 근거가 없다.
+        intent.Story = new System.Text.Json.Nodes.JsonObject
+        {
+            ["flags"] = new System.Text.Json.Nodes.JsonArray
+            {
+                new System.Text.Json.Nodes.JsonObject
+                    { ["flagId"] = "met_elder", ["value"] = true },
+            },
+        };
+        var carried = Generate(world, intent, Placement(("c_ada", 2, 2)));
+        True(carried.Ok, $"story 블록이 있어도 생성된다: {carried.Error}");
+        Eq("met_elder", (string?)carried.Payload!["flags"]![0]!["flagId"],
+            "story 값이 그대로 실린다");
+
+        // 좌표 축이 만드는 필드를 story 블록으로 덮으려 하면 거절한다
+        intent.Story = new System.Text.Json.Nodes.JsonObject { ["regionId"] = "elsewhere" };
+        var overwrite = Generate(world, intent, Placement(("c_ada", 2, 2)));
+        True(!overwrite.Ok, "축이 만드는 필드는 story 블록이 못 덮는다");
+
+        // 계약이 additionalProperties=false다 — 모르는 키가 섞이면 파서 대조가 깨진다
+        intent.Story = new System.Text.Json.Nodes.JsonObject { ["mood"] = "dark" };
+        var unknown = Generate(world, intent, Placement(("c_ada", 2, 2)));
+        True(!unknown.Ok && unknown.Error!.Contains("알 수 없는"),
+            $"모르는 필드는 거절된다: {unknown.Error}");
+        intent.Story = null;
     }
 
     private static System.Text.Json.Nodes.JsonObject Placement(

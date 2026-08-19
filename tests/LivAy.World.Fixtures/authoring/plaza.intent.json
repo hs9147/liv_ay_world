@@ -2,7 +2,21 @@
   "sceneId": "authored_village_s01_plaza",
   "goal": "광장에서 경비병과 촌장이 마주친다",
   "cast": [
-    { "characterId": "c_guard", "templateId": "npc.guard" },
-    { "characterId": "c_elder", "templateId": "npc.villager" }
-  ]
+    {
+      "characterId": "c_guard",
+      "templateId": "npc.guard"
+    },
+    {
+      "characterId": "c_elder",
+      "templateId": "npc.villager"
+    }
+  ],
+  "story": {
+    "flags": [
+      {
+        "flagId": "met_elder",
+        "value": true
+      }
+    ]
+  }
 }
