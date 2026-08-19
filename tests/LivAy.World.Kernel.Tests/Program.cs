@@ -62,6 +62,7 @@ public static class Program
         ("계약: 지키지 못하는 Persistence.Save=false를 거절한다", PersistenceNotHonored),
         ("Shell: 튜토리얼 장면 순차 적용 — 중복 방지·Edit 큐잉", SceneSequenceApply),
         ("저작: 서사→좌표 생성기 — LLM 응답을 세계에 대고 검증한다", SceneGeneration),
+        ("저작: Vertex 응답 봉투 해석 — 차단·빈 후보·비JSON", VertexEnvelope),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -3272,6 +3273,68 @@ public static class Program
                 [$"placer:{intent.Goal}"] = response,
             });
         return LivAy.World.View.Headless.Authoring.SceneGenerator.Generate(world, intent, llm);
+    }
+
+    /// <summary>
+    /// Vertex 호출의 순수 부분. **망 없이 검증되는 것이 여기에 다 있다** — 프롬프트 조립과
+    /// 응답 봉투 해석. 실제로 깨지는 곳도 거기다(안전 필터로 후보가 비거나, 모델이 산문을
+    /// 섞거나, 봉투 모양이 바뀐다). HTTP는 그 사이의 얇은 층이다.
+    ///
+    /// 인증은 ADC다 — 저작 도구를 돌리는 사람의 머신에 이미 있으므로 노출될 키가 없다.
+    /// D-5의 프록시는 **클라이언트에 자격증명을 두지 않기 위한** 결정이고, 저작 도구는
+    /// 클라이언트가 아니다.
+    /// </summary>
+    private static void VertexEnvelope()
+    {
+        // 프롬프트 — 지도와 의도가 실리고 JSON만 받도록 강제한다
+        var body = LivAy.World.View.Headless.Agent.VertexLlmClient.BuildRequestBody(
+            new LivAy.World.View.Headless.Agent.LlmRequest
+            {
+                Module = "placer",
+                Goal = "광장에서 마주친다",
+                Context = new System.Text.Json.Nodes.JsonObject
+                    { ["regions"] = new System.Text.Json.Nodes.JsonArray() },
+            });
+        // 직렬화 문자열이 아니라 구조로 본다 — `ToJsonString()`은 한글을 \uXXXX로
+        // 이스케이프한다(수신 측이 디코딩하므로 기능은 멀쩡하다).
+        var parts = body["contents"]![0]!["parts"]!.AsArray();
+        var texts = parts.Select(p => (string?)p!["text"] ?? "").ToList();
+        True(texts.Any(t => t.Contains("광장에서 마주친다")), "의도가 프롬프트에 실린다");
+        True(texts.Any(t => t.Contains("regions")), "지도가 프롬프트에 실린다");
+        True(texts.Any(t => t.Contains("possessed")), "빙의 규칙을 지시에 넣는다");
+        Eq("application/json",
+            (string?)body["generationConfig"]!["responseMimeType"],
+            "JSON만 받는다 — 산문이 섞이면 파싱이 깨진다");
+
+        // 정상 봉투 — candidates[0].content.parts[0].text 안에 JSON이 들어 있다
+        var ok = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson(
+            """
+            {"candidates":[{"content":{"parts":[{"text":"{\"regionId\":\"main\"}"}]}}],
+             "usageMetadata":{"promptTokenCount":11,"candidatesTokenCount":7}}
+            """);
+        True(ok.Json != null, $"봉투에서 JSON을 꺼낸다: {ok.Error}");
+        Eq("main", (string?)ok.Json!["regionId"], "내용이 그대로다");
+        Eq(11, ok.TokensIn, "토큰 수를 옮긴다");
+
+        // 안전 필터 — 후보가 비고 이유만 온다. 삼키면 "LLM이 이상하다"로만 보인다.
+        var blocked = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson(
+            """{"candidates":[],"promptFeedback":{"blockReason":"SAFETY"}}""");
+        True(blocked.Json == null, "차단은 성공이 아니다");
+        True(blocked.Error!.Contains("SAFETY"), $"이유를 그대로 올린다: {blocked.Error}");
+
+        // 후보가 아예 없는 경우
+        var empty = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson("""{}""");
+        True(empty.Json == null && empty.Error!.Contains("후보"), $"빈 응답: {empty.Error}");
+
+        // 모델이 산문을 냈다
+        var prose = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson(
+            """{"candidates":[{"content":{"parts":[{"text":"광장에 두 사람을 두겠습니다"}]}}]}""");
+        True(prose.Json == null, "JSON이 아니면 성공이 아니다");
+        True(prose.Error!.Contains("JSON"), $"이유가 분명하다: {prose.Error}");
+
+        // 봉투 자체가 깨진 경우
+        var broken = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson("not json");
+        True(broken.Json == null && broken.Error != null, "깨진 응답도 삼키지 않는다");
     }
 
     private sealed class FakeClock

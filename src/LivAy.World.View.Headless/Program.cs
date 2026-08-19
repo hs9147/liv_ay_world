@@ -80,23 +80,40 @@ public static class Program
     private static int RunGenerateScene(string[] args)
     {
         string? world = null, intent = null, llm = null, outPath = null;
+        string? project = Environment.GetEnvironmentVariable("GOOGLE_CLOUD_PROJECT");
+        string location = "us-central1", model = "gemini-2.5-flash";
         for (int i = 1; i < args.Length - 1; i++)
         {
             if (args[i] == "--world") world = args[i + 1];
             if (args[i] == "--intent") intent = args[i + 1];
             if (args[i] == "--mock-llm") llm = args[i + 1];
             if (args[i] == "--out") outPath = args[i + 1];
+            if (args[i] == "--project") project = args[i + 1];
+            if (args[i] == "--location") location = args[i + 1];
+            if (args[i] == "--model") model = args[i + 1];
         }
-        if (world == null || intent == null || llm == null)
+        if (world == null || intent == null || (llm == null && project == null))
         {
-            Console.Error.WriteLine("generate-scene: --world, --intent, --mock-llm 필요");
+            Console.Error.WriteLine(
+                "generate-scene: --world, --intent 필요. LLM은 --mock-llm 또는 " +
+                "--project(=Vertex AI, ADC 인증) 중 하나");
             return 2;
         }
 
         var runtime = WorldSpecLoader.Load(world);
         var sceneIntent = Authoring.SceneIntentLoader.Load(intent);
-        var result = Authoring.SceneGenerator.Generate(
-            runtime.World, sceneIntent, Agent.MockLlmClient.FromFile(llm));
+
+        // Mock을 주면 Mock이 이긴다 — CI는 망을 타지 않는다.
+        using var vertex = llm == null
+            ? new Agent.VertexLlmClient(project!, location, model)
+            : null;
+        Agent.ILlmClient client = llm != null
+            ? Agent.MockLlmClient.FromFile(llm)
+            : vertex!;
+        if (llm == null)
+            Console.Error.WriteLine($"vertex: {project}/{location}/{model} (ADC)");
+
+        var result = Authoring.SceneGenerator.Generate(runtime.World, sceneIntent, client);
 
         if (!result.Ok)
         {
@@ -263,7 +280,8 @@ public static class Program
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");
         Console.WriteLine("        [--trace out.jsonl]          WorldTask 실행 (Phase 2 CI)");
         Console.WriteLine("  generate-scene --world <spec.json> --intent <intent.json>");
-        Console.WriteLine("        --mock-llm <fixtures.json> [--out <scene.json>]");
+        Console.WriteLine("        (--mock-llm <fixtures.json> | --project <gcp> [--location] [--model])");
+        Console.WriteLine("        [--out <scene.json>]        --project는 Vertex AI (ADC 인증)");
         Console.WriteLine("                                     서사 의도 → ScenePayload (저작 시점)");
         Console.WriteLine("  save [--scenario <f>] [--out <dir>]   Snapshot·CommandLog·해시 저장");
         Console.WriteLine("  replay [--dir <dir>]                 재생 대조 (발산 Tick 보고)");

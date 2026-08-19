@@ -17,10 +17,17 @@
       이것이 "Kernel 재컴파일 없이 설치·제거"(성공 기준 5)의 실증이다.
       빌드 순서만 보장하기 위해 ReferenceOutputAssembly=false로 연결한다.
     -->
-    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.Interaction\LivAy.World.Plugin.Interaction.csproj"
-                      ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.StoryAdapter\LivAy.World.Plugin.StoryAdapter.csproj"
-                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.Interaction\LivAy.World.Plugin.Interaction.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.StoryAdapter\LivAy.World.Plugin.StoryAdapter.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      ADC 인증(Vertex AI). **PrivateAssets로 막는다** — 이 패키지가 Newtonsoft 13.0.4를
+      끌어오는데, 테스트 프로젝트는 **Unity와 같은 실물 Newtonsoft**로 파서를 대조해야
+      하므로 그 버전이 밀리면 대조의 의미가 준다. 저작 도구의 의존성은 저작 도구에 둔다.
+    -->
+    <PackageReference Include="Google.Apis.Auth" Version="1.75.0" PrivateAssets="all" />
   </ItemGroup>
 
 </Project>
