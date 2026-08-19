@@ -612,6 +612,21 @@ public static class Program
             var (_, raw) = LivAy.World.View.Headless.Persistence.SaveStore
                 .ReadSnapshot(dirB, "initial");
             Eq(1, CountPlayerOwned(raw), "스냅샷에는 비아토레가 기록돼 있다");
+
+            // (3) 계보가 왕복을 견딘다 — 분기 세계를 내렸다 되살린다.
+            // 잃으면 되살아난 자식이 스스로를 뿌리로 등록하고, 서버의 "계보의 잎부터
+            // 지운다"가 부모를 먼저 고른다. 자식이 이력을 붙들고 있으므로 내려도
+            // 메모리가 돌아오지 않는다 — 하역이 헛돌게 된다.
+            var parent = CreateHost();
+            var pub = parent.PublishAsBranch(parent.BeginBranch().Tx!, "w-branch");
+            True(pub.Published, $"분기 발행: {pub.ErrorCode}");
+            string dirC = Path.Combine(root, "c");
+            LivAy.World.View.Headless.Persistence.WorldArchive.Unload(pub.Branch!, dirC);
+
+            var revivedBranch = LivAy.World.View.Headless.Persistence.WorldArchive.Revive(dirC);
+            Eq("w-branch", revivedBranch.Live.World.Meta.WorldId, "이름을 기억한다");
+            Eq(parent.Live.World.Meta.WorldId, revivedBranch.Live.World.Meta.ParentWorldId,
+                "부활한 세계가 계보를 기억한다");
         }
         finally
         {

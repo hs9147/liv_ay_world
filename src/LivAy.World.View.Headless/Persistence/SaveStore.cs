@@ -23,6 +23,8 @@ public static class SaveStore
     public sealed class SaveHeader
     {
         public string WorldId = "";
+        /// <summary>분기 부모. 본문을 풀지 않고도 계보를 읽을 수 있게 헤더에 둔다.</summary>
+        public string? ParentWorldId;
         public long Tick;
         public string SchemaVersion = "";
         public string RuntimeVersion = "";
@@ -61,6 +63,7 @@ public static class SaveStore
         var header = new JsonObject
         {
             ["worldId"] = world.Meta.WorldId,
+            ["parentWorldId"] = world.Meta.ParentWorldId,
             ["tick"] = world.Tick,
             ["schemaVersion"] = world.Meta.SchemaVersion,
             ["runtimeVersion"] = world.Meta.RuntimeVersion,
@@ -98,6 +101,7 @@ public static class SaveStore
         var header = new SaveHeader
         {
             WorldId = (string)json["worldId"]!,
+            ParentWorldId = (string?)json["parentWorldId"],
             Tick = (long)json["tick"]!,
             SchemaVersion = (string)json["schemaVersion"]!,
             RuntimeVersion = (string)json["runtimeVersion"]!,

@@ -120,6 +120,9 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
             ["meta"] = new JsonObject
             {
                 ["worldId"] = world.Meta.WorldId,
+                // 계보. 없으면 넣지 않는다 — 최초 세계와 "부모가 null이라고 적힌 세계"를
+                // 구별할 이유가 없고, 기존 스냅샷도 이 키 없이 그대로 읽힌다.
+                ["parentWorldId"] = world.Meta.ParentWorldId,
                 ["mode"] = (int)world.Meta.Mode,
                 ["seed"] = world.Meta.Seed.ToString(),
                 ["schemaVersion"] = world.Meta.SchemaVersion,
@@ -187,6 +190,7 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
         var meta = new WorldMeta
         {
             WorldId = (string)metaJson["worldId"]!,
+            ParentWorldId = (string?)metaJson["parentWorldId"],
             Mode = (SpatialMode)(int)metaJson["mode"]!,
             Seed = ulong.Parse((string)metaJson["seed"]!),
             SchemaVersion = (string)metaJson["schemaVersion"]!,
