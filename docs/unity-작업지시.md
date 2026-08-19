@@ -755,6 +755,15 @@ Headless의 `PluginLoader.cs` 주석("Unity는 사전 참조 어셈블리를 명
 | Edit → Play 복귀 | **보류됐던 s01부터 이어져** 15초 만에 `AppliedCount=5`까지 재개 — 건너뛴 장면 없음 |
 | `.meta` | 신규 2개(`SceneSequence.cs`, `TutorialSceneDriver.cs`) + `WorldPresence` 관련 2개 + `StreamingAssets` 장면 7개, 커밋 `c8b7573` |
 
+> **컨테이너 후속 (2026-08-20): 그 수정에 구멍이 하나 더 있었다.**
+> `Host.Live.LoadPlugins`는 **지금 런타임에만** 넣는다. `WorldHost`는 Staging·Commit 승격·분기에서
+> 런타임을 재조립하고 자기 목록(`_plugins`)으로만 다시 적재하는데, `WorldViewRoot`가
+> `new WorldHost(runtime)`으로 만들어 그 목록이 비어 있었다. 결과: 첫 `Commit` 직후 `story.*`가
+> 다시 사라지고, 편집 Tx의 Staging에는 처음부터 없어 **편집 중 장면 적용이 `UNKNOWN_COMMAND`**이며,
+> 분기한 자식 세계에도 없다. 튜토리얼이 Play에서 Commit 없이 도는 경로라 증상이 안 보였을 뿐이다.
+> `WorldHost.InstallPlugins()`를 내고 드라이버가 그것을 부르도록 고쳤다 — 회귀 테스트로 고정했다.
+> **Mac에서 다시 확인할 것은 없다** (Play 경로 동작은 그대로다).
+
 **W-9·W-12에서 겪은 Editor 포커스 스로틀이 여기서도 재발했다** — 이 Mac이 원격
 스트리밍으로 조작되고 있어 MCP가 OS 포커스를 못 얻고, 사용자가 직접 Unity 창을 클릭해야
 `Time.time`이 진행됐다. 매번 재현되는 이 환경의 고정 제약으로 기록해 둔다.

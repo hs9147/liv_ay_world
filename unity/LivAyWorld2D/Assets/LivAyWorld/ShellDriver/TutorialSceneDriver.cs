@@ -74,9 +74,11 @@ namespace LivAy.World.Shell.Unity2D.Driver
             // story.* Command는 StoryAdapterPlugin이 등록해야 존재한다. View는
             // Plugin을 참조하지 않으므로(D-13) 여기서 늦게 로드한다 — Host는 Awake
             // 이후에나 연결되므로 Start가 아니라 Update에서 한 번만 한다.
+            // Host.Live가 아니라 Host에 설치한다 — Live에 직접 넣으면 Commit이 런타임을
+            // 재조립할 때 story.* Command가 사라진다 (WorldHost.InstallPlugins 참조).
             if (!_pluginsLoaded)
             {
-                Host.Live.LoadPlugins(new StoryAdapterPlugin());
+                Host.InstallPlugins(new StoryAdapterPlugin());
                 _pluginsLoaded = true;
             }
 

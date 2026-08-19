@@ -71,6 +71,7 @@ public static class Program
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("분기: 자식은 새 이름과 계보를 갖는다 (R-5 정체성)", BranchIdentity),
+        ("Plugin: 앱 셸이 나중에 설치해도 모든 런타임에 남는다", PluginInstalledAfterHost),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
         ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
@@ -2834,6 +2835,68 @@ public static class Program
         True(pub2.Published, $"자식에서 다시 분기: {pub2.ErrorCode}");
         Eq("authored_village@v2", pub2.Branch!.Live.World.Meta.ParentWorldId,
             "손자는 자식을 가리킨다 — 뿌리가 아니다");
+    }
+
+    /// <summary>
+    /// <b>앱 셸이 Host 생성 뒤에 설치한 Plugin이 Commit·분기·Staging에서 살아남는가.</b>
+    ///
+    /// Unity View는 Plugin 어셈블리를 참조하지 않으므로(D-13) `new WorldHost(runtime)`으로
+    /// 만들고, Plugin은 앱 셸(ShellDriver)이 나중에 넣는다. W-13에서 그 자리가 아예
+    /// 비어 있어 `story.*`가 전부 UNKNOWN_COMMAND였다.
+    ///
+    /// 그것을 <c>Host.Live.LoadPlugins</c>로 메우면 **지금 런타임에만** 들어간다.
+    /// Commit은 런타임을 재조립하므로(WorldHost §3) 첫 Commit에서 Command가 조용히
+    /// 사라지고, Staging·분기 세계에는 처음부터 없다. 세 자리를 전부 확인한다.
+    /// </summary>
+    private static void PluginInstalledAfterHost()
+    {
+        const string EnterScene = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene;
+
+        var rt = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+        True(host.Live.Registry.Resolve(EnterScene) == null,
+            "View가 만든 Host에는 story.*가 없다 — 이것이 W-13의 증상이다");
+
+        host.InstallPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        True(host.Live.Registry.Resolve(EnterScene) != null, "설치 직후 Live에 있다");
+
+        // 1) Staging — Tx 안에서 장면을 적용하려면 여기에도 있어야 한다
+        host.EnterEditMode();
+        var tx = host.Begin();
+        True(tx.Ok, $"Tx: {tx.ErrorCode}");
+        True(tx.Tx!.Staging.Registry.Resolve(EnterScene) != null,
+            "Staging에도 있다 — 없으면 편집 중 장면 적용이 UNKNOWN_COMMAND다");
+
+        // 2) Commit 승격 — 런타임이 재조립되는 자리
+        var commit = host.Commit(tx.Tx!);
+        True(commit.Committed, $"Commit: {commit.ErrorCode}");
+        True(host.Live.Registry.Resolve(EnterScene) != null,
+            "Commit 후에도 남는다 — Live에 직접 넣었으면 여기서 사라진다");
+
+        // 3) 분기 세계 — 자식도 같은 Plugin으로 돈다
+        var branch = host.BeginBranch();
+        var pub = host.PublishAsBranch(branch.Tx!, "authored_village@plugins");
+        True(pub.Published, $"분기: {pub.ErrorCode}");
+        True(pub.Branch!.Live.Registry.Resolve(EnterScene) != null,
+            "자식 세계에도 있다 — 없으면 분기한 세계에서만 서사가 멈춘다");
+
+        // 열린 Tx가 있으면 뒤늦은 설치는 거절된다 — 그 Staging은 이미 조립됐다
+        var host2 = new LivAy.World.Kernel.Transactions.WorldHost(
+            WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+                "tests/LivAy.World.Fixtures/world/authored-village.world.json")));
+        host2.EnterEditMode();
+        var open = host2.Begin();
+        True(open.Ok, $"Tx: {open.ErrorCode}");
+        try
+        {
+            host2.InstallPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+            True(false, "열린 Tx 중 설치가 거절되지 않았다");
+        }
+        catch (LivAy.World.Kernel.Plugins.PluginLoadError e)
+        {
+            Eq("PLUGIN_LOAD_AFTER_TX", e.Code, "이유가 분명하다");
+        }
     }
 
     private static void WorldRegistration()

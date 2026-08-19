@@ -110,7 +110,7 @@ namespace LivAy.World.Kernel.Transactions
         public int OpenBranchCount => _openBranches.Count;
         public ChangeSet? LastChangeSet { get; private set; }
 
-        private readonly Plugins.IWorldPlugin[] _plugins;
+        private readonly List<Plugins.IWorldPlugin> _plugins;
 
         /// <summary>
         /// Transaction Staging과 Commit 승격은 런타임을 재조립하므로, Host가 Plugin 목록을
@@ -119,11 +119,34 @@ namespace LivAy.World.Kernel.Transactions
         /// </summary>
         public WorldHost(KernelRuntime live, params Plugins.IWorldPlugin[] plugins)
         {
-            _plugins = plugins ?? Array.Empty<Plugins.IWorldPlugin>();
-            if (_plugins.Length > 0)
-                live.LoadPlugins(_plugins);
+            _plugins = new List<Plugins.IWorldPlugin>(
+                plugins ?? Array.Empty<Plugins.IWorldPlugin>());
+            if (_plugins.Count > 0)
+                live.LoadPlugins(_plugins.ToArray());
             Live = live;
             _validation = live.Validation;
+        }
+
+        /// <summary>
+        /// Host를 만든 뒤에 Plugin을 설치한다 — <b>세계를 만든 쪽이 Plugin을 모를 때</b>
+        /// 쓴다. Unity View는 Plugin 어셈블리를 참조하지 않으므로(D-13) 생성자에 넘길
+        /// 것이 없고, 앱 셸이 나중에 이것으로 채운다.
+        ///
+        /// <b><c>Live.LoadPlugins</c>를 직접 부르면 안 된다.</b> 그쪽은 지금 런타임에만
+        /// 넣으므로 Commit이 런타임을 재조립하는 순간 Plugin의 Command가 조용히 사라지고,
+        /// Staging·분기 세계에는 처음부터 없다. 목록에 남겨야 모든 런타임이 같아진다.
+        /// </summary>
+        public void InstallPlugins(params Plugins.IWorldPlugin[] plugins)
+        {
+            if (plugins == null || plugins.Length == 0)
+                return;
+            // 이미 열린 Staging은 지금 목록으로 조립돼 있어 뒤늦은 설치가 닿지 않는다.
+            // 조용히 갈리게 두는 대신 거절한다 — 갈린 세계는 Commit 때야 드러난다.
+            if (ActiveTx != null || _openBranches.Count > 0)
+                throw new Plugins.PluginLoadError("PLUGIN_LOAD_AFTER_TX", plugins[0].Manifest.Id,
+                    "열려 있는 Transaction이 있는 동안에는 Plugin을 설치할 수 없다");
+            Live.LoadPlugins(plugins);
+            _plugins.AddRange(plugins);
         }
 
         /// <summary>Commit 게이트가 쓰는 검증기 집합 (Core + Plugin Validator).</summary>
@@ -236,8 +259,8 @@ namespace LivAy.World.Kernel.Transactions
                 VisitorPresence.StripFrom(stagingWorld);
 
             var staging = KernelBootstrap.CreateAround(stagingWorld, isStaging: true);
-            if (_plugins.Length > 0)
-                staging.LoadPlugins(_plugins);
+            if (_plugins.Count > 0)
+                staging.LoadPlugins(_plugins.ToArray());
             var tx = new TransactionHandle(
                 $"tx_{++_txCounter}",
                 staging,
@@ -279,8 +302,8 @@ namespace LivAy.World.Kernel.Transactions
 
             // 3) 원자 교체 — Staging 런타임을 비스테이징으로 재조립, Command Log 이력 승계
             var promoted = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);
-            if (_plugins.Length > 0)
-                promoted.LoadPlugins(_plugins);
+            if (_plugins.Count > 0)
+                promoted.LoadPlugins(_plugins.ToArray());
             promoted.Bus.ImportExecutedLog(Live.Bus.ExecutedLog);
             promoted.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
             Live = promoted;
@@ -350,7 +373,7 @@ namespace LivAy.World.Kernel.Transactions
             {
                 Published = true,
                 Validation = report,
-                Branch = new WorldHost(branchRuntime, _plugins),
+                Branch = new WorldHost(branchRuntime, _plugins.ToArray()),
                 ParentSnapshotId = tx.SnapshotIdBefore,
                 BranchSnapshotId =
                     $"snap_{tx.Staging.World.Tick}_{tx.Staging.World.ComputeStateHash():x8}",

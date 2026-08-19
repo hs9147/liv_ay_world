@@ -226,6 +226,13 @@
       "description": "Command·System id가 '{pluginId}.' 프리픽스를 위반"
     },
     {
+      "code": "PLUGIN_LOAD_AFTER_TX",
+      "retryable": false,
+      "replannable": false,
+      "implemented": true,
+      "description": "열린 Transaction이 있는 동안의 Plugin 설치 — Staging이 그 Plugin 없이 이미 조립됨"
+    },
+    {
       "code": "PLUGIN_NO_DEFAULT_CTOR",
       "retryable": false,
       "replannable": false,
