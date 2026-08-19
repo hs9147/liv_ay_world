@@ -93,6 +93,13 @@
       "description": "분기 발행 전용 Transaction에 원자 교체(Commit) 시도 (R-5)"
     },
     {
+      "code": "BRANCH_ID_REQUIRED",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "분기 발행에 이름이 없거나 부모와 같다 — 세계 둘이 한 정체성을 쓰면 레지스트리·보고 커서가 한 문서를 공유한다 (R-5)"
+    },
+    {
       "code": "PERMISSION_DENIED",
       "retryable": false,
       "replannable": false,

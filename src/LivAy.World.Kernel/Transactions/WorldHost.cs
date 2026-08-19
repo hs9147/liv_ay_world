@@ -300,10 +300,19 @@ namespace LivAy.World.Kernel.Transactions
         /// <c>Live</c>·Mode·View 모두 그대로이고, 부모에 있는 비아토레는 계속 여행한다.
         /// 발행된 세계의 소유·목록화·이동 허용은 호출자(Control Plane) 소관이다.
         /// </summary>
-        public BranchResult PublishAsBranch(TransactionHandle tx)
+        /// <param name="branchWorldId">
+        /// 발행될 세계의 이름. **호출자가 짓는다** — 소유·목록화가 호출자 소관이기 때문이다.
+        /// 비워 두면 부모와 같은 이름의 세계가 둘이 되고, 그러면 레지스트리·보고 커서가
+        /// 한 문서를 공유해 서로를 밀어낸다. 그래서 필수 인자다.
+        /// </param>
+        public BranchResult PublishAsBranch(TransactionHandle tx, string branchWorldId)
         {
             if (!_openBranches.Contains(tx) && !ReferenceEquals(ActiveTx, tx))
                 return new BranchResult { Published = false, ErrorCode = ErrorCodes.TxNotFound };
+            if (string.IsNullOrEmpty(branchWorldId))
+                return new BranchResult { Published = false, ErrorCode = ErrorCodes.BranchIdRequired };
+            if (branchWorldId == Live.World.Meta.WorldId)
+                return new BranchResult { Published = false, ErrorCode = ErrorCodes.BranchIdRequired };
 
             var report = tx.Staging.Validation.Run(tx.Staging.World,
                 ValidationScope.World, ValidationScope.Navigation);
@@ -314,6 +323,11 @@ namespace LivAy.World.Kernel.Transactions
                     ErrorCode = ErrorCodes.ValidationFailed,
                     Validation = report,
                 };
+
+            // 이름을 먼저 붙인다 — 이 값이 StateHash에 들어가므로 아래 BranchSnapshotId가
+            // 부모와 갈린다. 계보(ParentWorldId)는 해시에 들어가지 않는다(WorldMeta 참조).
+            tx.Staging.World.Meta.ParentWorldId = Live.World.Meta.WorldId;
+            tx.Staging.World.Meta.WorldId = branchWorldId;
 
             // Plugin은 아래 WorldHost 생성자가 적재한다 (이중 적재 금지)
             var branchRuntime = KernelBootstrap.CreateAround(tx.Staging.World, isStaging: false);

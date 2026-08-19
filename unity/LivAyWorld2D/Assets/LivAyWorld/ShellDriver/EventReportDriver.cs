@@ -88,10 +88,10 @@ namespace LivAy.World.Shell.Unity2D.Driver
             // 등록이 먼저다. 레지스트리에 없는 세계로 보고하면 404이고, 커서는 성공에만
             // 전진하므로 보고가 조용히 영구 정지한다. 등록과 보고를 같은 주기에 몰아서
             // 하지 않는 이유는 in-flight 가드가 하나이기 때문이다 — 다음 주기가 보고한다.
-            string worldId = Host.Live.World.Meta.WorldId;
-            if (_registrar != null && !_registrar.IsReady(worldId))
+            var meta = Host.Live.World.Meta;
+            if (_registrar != null && !_registrar.IsReady(meta.WorldId))
             {
-                _inFlight = _registrar.EnsureRegisteredAsync(worldId);
+                _inFlight = _registrar.EnsureRegisteredAsync(meta.WorldId, meta.ParentWorldId);
                 return;
             }
 

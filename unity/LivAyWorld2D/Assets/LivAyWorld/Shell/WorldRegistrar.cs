@@ -67,7 +67,7 @@ namespace LivAy.World.Shell.Unity2D
         /// <b>앞선 등록이 끝나지 않았으면 그것을 기다린다</b> — 같은 세계를 두 번 등록할
         /// 이유가 없다.
         /// </summary>
-        public Task<bool> EnsureRegisteredAsync(string worldId)
+        public Task<bool> EnsureRegisteredAsync(string worldId, string parentWorldId = null)
         {
             if (string.IsNullOrEmpty(worldId))
                 return Task.FromResult(false);
@@ -77,20 +77,26 @@ namespace LivAy.World.Shell.Unity2D
                 return Task.FromResult(false);
             if (_inFlight != null && !_inFlight.IsCompleted)
                 return _inFlight;
-            _inFlight = RegisterOnceAsync(worldId);
+            _inFlight = RegisterOnceAsync(worldId, parentWorldId);
             return _inFlight;
         }
 
-        private async Task<bool> RegisterOnceAsync(string worldId)
+        private async Task<bool> RegisterOnceAsync(string worldId, string parentWorldId)
         {
             RegisterCalls++;
             try
             {
-                await _transport.RegisterAsync(new Newtonsoft.Json.Linq.JObject
+                var body = new Newtonsoft.Json.Linq.JObject
                 {
                     ["worldId"] = worldId,
                     ["visibility"] = _visibility,
-                }.ToString(Newtonsoft.Json.Formatting.None));
+                };
+                // 계보는 있을 때만 보낸다. 분기로 생긴 세계여야 값이 있고, 서버는 그것으로
+                // "계보의 잎부터 지운다"를 계산한다 — 자식이 부모의 이력을 공유하므로
+                // 부모를 먼저 내려도 메모리가 돌아오지 않는다.
+                if (!string.IsNullOrEmpty(parentWorldId))
+                    body["parentWorldId"] = parentWorldId;
+                await _transport.RegisterAsync(body.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch (WorldRegistryException e) when (e.StatusCode == 403)
             {

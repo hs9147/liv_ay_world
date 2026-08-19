@@ -64,6 +64,7 @@ public static class Program
         ("서사: [12회차] 창조자 개입과 서사의 동시 진행", NarrativeCreatorVsStory),
         ("서사: [8회차] 한 몸에 두 인격 (빙의)", NarrativePossession),
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
+        ("분기: 자식은 새 이름과 계보를 갖는다 (R-5 정체성)", BranchIdentity),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
         ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
@@ -504,7 +505,7 @@ public static class Program
 
         long parentTick = host.Live.World.Tick;
         ulong parentHash = host.Live.World.ComputeStateHash();
-        var pub = host.PublishAsBranch(tx);
+        var pub = host.PublishAsBranch(tx, "authored_village@edit-1");
 
         True(pub.Published, $"publish: {pub.ErrorCode}");
         True(host.ActiveTx == null, "발행 후 Tx 종료");
@@ -517,7 +518,13 @@ public static class Program
         // 자식은 별개의 세계다
         var branch = pub.Branch!;
         True(!ReferenceEquals(branch, host), "자식은 별개 Host");
-        Eq(branchHash, branch.Live.World.ComputeStateHash(), "자식 = 편집된 세계");
+        // 발행이 이름을 바꾸므로 **해시가 부모와 갈린다** — 그것이 정체성이 생겼다는 뜻이다.
+        // 편집 자체가 반영됐는지는 스폰된 엔티티로 본다(해시는 이름까지 섞인 값이다).
+        True(branch.Live.World.ComputeStateHash() != branchHash,
+            "발행하며 이름이 바뀌었으므로 발행 전 해시와 다르다");
+        True(branch.Live.World.ComputeStateHash() != parentHash, "부모와도 다르다");
+        Eq("authored_village@edit-1", branch.Live.World.Meta.WorldId, "자식은 새 이름");
+        Eq(host.Live.World.Meta.WorldId, branch.Live.World.Meta.ParentWorldId, "계보가 부모를 가리킨다");
         True(!branch.Live.World.Entities.IsAlive(viatore), "발행된 세계에도 비아토레가 없다");
         Eq(0, CountPlayerOwned(branch.Live.World), "자식에 플레이어 소유 엔티티 0");
         Eq(1, CountPlayerOwned(host.Live.World), "부모의 비아토레는 그대로 1");
@@ -646,10 +653,10 @@ public static class Program
         host.RunTick();
         host.Live.Bus.Execute(SpawnCmd("parent-after", 2, 2), seed);
 
-        var pa = host.PublishAsBranch(a.Tx!);
+        var pa = host.PublishAsBranch(a.Tx!, "authored_village@minister-a");
         True(pa.Published, $"A 발행: {pa.ErrorCode}");
         Eq(1, host.OpenBranchCount, "A만 닫혔다");
-        var pb = host.PublishAsBranch(b.Tx!);
+        var pb = host.PublishAsBranch(b.Tx!, "authored_village@minister-b");
         True(pb.Published, $"B 발행: {pb.ErrorCode}");
         Eq(0, host.OpenBranchCount, "둘 다 닫혔다");
 
@@ -700,7 +707,7 @@ public static class Program
         True(host.Commit(replace.Tx!).Committed, "교체 커밋");
 
         // 그 뒤 발행 — 자식은 분기 시점 이력만 승계한다
-        var published = host.PublishAsBranch(branch.Tx!);
+        var published = host.PublishAsBranch(branch.Tx!, "authored_village@after-replace");
         True(published.Published, $"교체 후에도 발행된다: {published.ErrorCode}");
         var log = published.Branch!.Live.Bus.ExecutedLog;
         Eq(parentLog + 1, log.Count, "자식 로그 = 분기점까지 + 자기 편집분");
@@ -2747,6 +2754,52 @@ public static class Program
     /// 세 가지를 고정한다: 성공한 세계는 **다시 등록하지 않는다** / **403은 재시도하지
     /// 않는다**(남의 세계이므로 기다려도 안 바뀐다) / 그 밖의 실패는 재시도한다.
     /// </summary>
+    /// <summary>
+    /// 분기로 생긴 세계는 **부모와 다른 이름**을 갖고 부모를 계보로 가리킨다.
+    ///
+    /// 이름이 같으면 서버에서 셋이 깨진다: 레지스트리 문서를 공유하고(계보를 적을 자리가
+    /// 없다), 보고 커서 문서를 공유하며(서로의 seq를 덮어 한쪽 보고가 버려진다),
+    /// 하역 정책의 활동 시각이 두 세계 것으로 섞인다. 발행이 이름을 **요구**하는 이유다.
+    /// </summary>
+    private static void BranchIdentity()
+    {
+        var rt = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+        string parentId = host.Live.World.Meta.WorldId;
+
+        // 이름 없이는 발행되지 않는다
+        var noName = host.BeginBranch();
+        var rejected = host.PublishAsBranch(noName.Tx!, "");
+        True(!rejected.Published, "이름 없는 발행은 거절된다");
+        Eq(ErrorCodes.BranchIdRequired, rejected.ErrorCode, "이유가 분명하다");
+
+        // 부모와 같은 이름도 거절된다 — 그것이 지금까지의 기본 동작이었다
+        var same = host.PublishAsBranch(noName.Tx!, parentId);
+        True(!same.Published, "부모와 같은 이름은 거절된다");
+        Eq(ErrorCodes.BranchIdRequired, same.ErrorCode, "같은 이유다");
+
+        var pub = host.PublishAsBranch(noName.Tx!, "authored_village@v2");
+        True(pub.Published, $"발행: {pub.ErrorCode}");
+
+        var child = pub.Branch!.Live.World;
+        Eq("authored_village@v2", child.Meta.WorldId, "자식은 새 이름을 갖는다");
+        Eq(parentId, child.Meta.ParentWorldId, "자식은 부모를 가리킨다");
+        Eq(parentId, host.Live.World.Meta.WorldId, "부모의 이름은 그대로다");
+        True(host.Live.World.Meta.ParentWorldId == null, "부모는 계보가 없다 (최초 세계)");
+
+        // 이름이 해시에 들어가므로 두 세계는 이제 다른 해시다 — 대조가 성립한다
+        True(child.ComputeStateHash() != host.Live.World.ComputeStateHash(),
+            "이름이 다르면 StateHash가 갈린다 — 같으면 두 세계를 구별할 수 없다");
+
+        // 손자: 계보는 한 단계씩 이어진다
+        var grand = pub.Branch.BeginBranch();
+        var pub2 = pub.Branch.PublishAsBranch(grand.Tx!, "authored_village@v3");
+        True(pub2.Published, $"자식에서 다시 분기: {pub2.ErrorCode}");
+        Eq("authored_village@v2", pub2.Branch!.Live.World.Meta.ParentWorldId,
+            "손자는 자식을 가리킨다 — 뿌리가 아니다");
+    }
+
     private static void WorldRegistration()
     {
         var transport = new FakeRegistryTransport();
@@ -2764,6 +2817,8 @@ public static class Program
         var sent = System.Text.Json.Nodes.JsonNode.Parse(transport.Posts[0])!.AsObject();
         Eq("w1", (string?)sent["worldId"], "worldId를 담는다");
         Eq("private", (string?)sent["visibility"], "기본 공개 범위는 private");
+        True(sent["parentWorldId"] == null, "계보가 없으면 필드를 아예 넣지 않는다");
+
 
         // 재시도 대상 실패 — 등록 표시를 남기지 않는다
         transport.FailNextStatus = 503;
@@ -2792,6 +2847,12 @@ public static class Program
         gate.SetResult(true);
         True(first.GetAwaiter().GetResult(), "등록 성공");
         Eq(callsAfterForbidden + 1, registrar.RegisterCalls, "겹쳐 불렀어도 한 번만 등록한다");
+
+        // 분기로 생긴 세계는 계보를 함께 보낸다 — 서버가 "계보의 잎부터 지운다"를 계산한다
+        True(registrar.EnsureRegisteredAsync("w1-child", "w1").GetAwaiter().GetResult(),
+            "자식 등록");
+        var childSent = System.Text.Json.Nodes.JsonNode.Parse(transport.Posts[^1])!.AsObject();
+        Eq("w1", (string?)childSent["parentWorldId"], "부모를 가리킨다");
     }
 
     private sealed class FakeRegistryTransport : LivAy.World.Shell.Unity2D.IWorldRegistryTransport
