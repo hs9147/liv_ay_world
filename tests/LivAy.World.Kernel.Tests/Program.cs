@@ -63,6 +63,7 @@ public static class Program
         ("Shell: 튜토리얼 장면 순차 적용 — 중복 방지·Edit 큐잉", SceneSequenceApply),
         ("저작: 서사→좌표 생성기 — LLM 응답을 세계에 대고 검증한다", SceneGeneration),
         ("저작: Vertex 응답 봉투 해석 — 차단·빈 후보·비JSON", VertexEnvelope),
+        ("계약: 장면 자산·생성물이 scene-payload 스키마를 지킨다 (D-08)", ScenePayloadSchemaConformance),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -3335,6 +3336,79 @@ public static class Program
         // 봉투 자체가 깨진 경우
         var broken = LivAy.World.View.Headless.Agent.VertexLlmClient.ExtractJson("not json");
         True(broken.Json == null && broken.Error != null, "깨진 응답도 삼키지 않는다");
+    }
+
+    /// <summary>
+    /// **계약을 인스턴스에 대고 검증한다.** D-08은 `schemas/`가 정본이라고 말하는데,
+    /// 지금까지의 정합성 테스트는 **이름 집합**만 봤다 — 파일이 있는지, 코드 상수가
+    /// 선언됐는지. 실제 장면이 그 스키마를 지키는지는 아무도 보지 않았다.
+    ///
+    /// 두 종류를 본다: 사람이 쓴 튜토리얼 자산 6개와 **생성기 산출물**. 후자가 중요하다 —
+    /// LLM이 만든 것이 계약을 벗어나면 런타임까지 가서야 드러난다.
+    /// </summary>
+    private static void ScenePayloadSchemaConformance()
+    {
+        string root = FindRepoRoot();
+        var options = new Json.Schema.EvaluationOptions
+        {
+            OutputFormat = Json.Schema.OutputFormat.List,
+        };
+        // `$ref: ../common.schema.json`이 **오프라인에서** 풀려야 한다 — CI는 망을 타지
+        // 않는다. $id로 등록해 두면 상대 참조가 그 등록본으로 해결된다.
+        Json.Schema.SchemaRegistry.Global.Register(
+            Json.Schema.JsonSchema.FromFile(Path.Combine(root, "schemas/common.schema.json")));
+
+        var schema = Json.Schema.JsonSchema.FromFile(
+            Path.Combine(root, "schemas/story-adapter/scene-payload.schema.json"));
+
+        // 1. 사람이 쓴 튜토리얼 자산
+        var scenes = Directory.GetFiles(
+            Path.Combine(root, "tests/LivAy.World.Fixtures/story"), "*.scene.json");
+        Array.Sort(scenes, StringComparer.Ordinal);
+        True(scenes.Length >= 6, $"튜토리얼 장면이 있다 (찾은 수: {scenes.Length})");
+        foreach (var file in scenes)
+        {
+            var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(file)).RootElement;
+            var result = schema.Evaluate(doc, options);
+            True(result.IsValid, $"{Path.GetFileName(file)}: 계약 위반 — " +
+                string.Join(" / ", (result.Details ?? new List<Json.Schema.EvaluationResults>())
+                    .Where(d => !d.IsValid && d.Errors != null)
+                    .SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation}: {e.Value}"))));
+        }
+
+        // 2. 생성기 산출물 — LLM이 만든 것이 계약을 벗어나면 런타임까지 가서야 드러난다
+        var world = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json")).World;
+        var intent = new LivAy.World.View.Headless.Authoring.SceneGenerator.SceneIntent
+        {
+            SceneId = "schema-check",
+            Goal = "광장에서 마주친다",
+            Cast =
+            {
+                new LivAy.World.View.Headless.Authoring.SceneGenerator.CastIntent
+                    { CharacterId = "c_ada", TemplateId = "npc.villager" },
+                new LivAy.World.View.Headless.Authoring.SceneGenerator.CastIntent
+                    { CharacterId = "c_ghost", TemplateId = "npc.villager",
+                      HostCharacterId = "c_ada" },
+            },
+            Story = new System.Text.Json.Nodes.JsonObject
+            {
+                ["flags"] = new System.Text.Json.Nodes.JsonArray
+                {
+                    new System.Text.Json.Nodes.JsonObject
+                        { ["flagId"] = "met_elder", ["value"] = true },
+                },
+            },
+        };
+        var generated = Generate(world, intent, Placement(("c_ada", 2, 2)));
+        True(generated.Ok, $"생성: {generated.Error}");
+        var genResult = schema.Evaluate(
+            System.Text.Json.JsonDocument.Parse(generated.Payload!.ToJsonString()).RootElement,
+            options);
+        True(genResult.IsValid, "생성물이 계약을 지킨다 — " +
+            string.Join(" / ", (genResult.Details ?? new List<Json.Schema.EvaluationResults>())
+                .Where(d => !d.IsValid && d.Errors != null)
+                .SelectMany(d => d.Errors!.Select(e => $"{d.InstanceLocation}: {e.Value}"))));
     }
 
     private sealed class FakeClock

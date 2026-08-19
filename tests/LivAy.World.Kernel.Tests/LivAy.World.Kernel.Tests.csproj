@@ -28,23 +28,16 @@
     이 파일은 UnityEngine에 의존하지 않아 링크만으로 컴파일된다.
   -->
   <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.4.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\WorldSpecLoader.cs"
-             Link="UnityWorldSpecLoader.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\ScenePayloadLoader.cs"
-             Link="UnityScenePayloadLoader.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportCodec.cs"
-             Link="UnityEventReportCodec.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportSender.cs"
-             Link="UnityEventReportSender.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\FirebaseAuthClient.cs"
-             Link="UnityFirebaseAuthClient.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldRegistrar.cs"
-             Link="UnityWorldRegistrar.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldPresence.cs"
-             Link="UnityWorldPresence.cs" />
-    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\SceneSequence.cs"
-             Link="UnitySceneSequence.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\View\WorldSpecLoader.cs" Link="UnityWorldSpecLoader.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\ScenePayloadLoader.cs" Link="UnityScenePayloadLoader.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportCodec.cs" Link="UnityEventReportCodec.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\EventReportSender.cs" Link="UnityEventReportSender.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\FirebaseAuthClient.cs" Link="UnityFirebaseAuthClient.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldRegistrar.cs" Link="UnityWorldRegistrar.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldPresence.cs" Link="UnityWorldPresence.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\SceneSequence.cs" Link="UnitySceneSequence.cs" />
   </ItemGroup>
 
 </Project>
