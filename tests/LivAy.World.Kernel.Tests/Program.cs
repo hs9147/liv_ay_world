@@ -69,6 +69,7 @@ public static class Program
         ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
         ("Story: ScenePayload 파서 대조 — 대조용↔Unity Shell", ScenePayloadParserParity),
         ("Unity: StreamingAssets 사본이 픽스처 원본과 일치", UnityAssetCopiesInSync),
+        ("Unity: StreamingAssets 월드 스펙 전량이 파싱·구성된다", StreamingAssetsParse),
         ("TX: Edit 모드 중 Tick 정지 — Live 되감김 차단", EditModeHaltsTick),
     };
 
@@ -2524,6 +2525,32 @@ public static class Program
         True(applied.Applied && applied.ErrorCode == null,
             $"Shell 파서로 읽은 장면이 적용된다: {applied.ErrorCode}");
         Eq(6, rt.World.Entities.AliveCount, "[5회차] 장면 결과가 같다");
+    }
+
+    /// <summary>
+    /// StreamingAssets에 있는 **모든** 월드 스펙이 Unity 파서로 열리는가.
+    ///
+    /// 사본 대조(아래)는 `sync-kernel-dll.sh`가 복사하는 4개만 본다. 그런데 W-12처럼
+    /// **Unity 전용 픽스처**가 여기 직접 추가되기도 한다(`w12-auto`·`w12-foreign`) —
+    /// 그것들은 원본이 없어 대조 대상이 아니고, 스키마가 바뀌면 **조용히 썩는다.**
+    /// 썩은 픽스처로 Mac 항목을 다시 돌리면 아무것도 검증하지 못한 채 통과한다.
+    /// 여기서는 소유가 아니라 **열리는지**만 본다.
+    /// </summary>
+    private static void StreamingAssetsParse()
+    {
+        string dir = Path.Combine(FindRepoRoot(), "unity/LivAyWorld2D/Assets/StreamingAssets");
+        var files = Directory.GetFiles(dir, "*.world.json");
+        Array.Sort(files, StringComparer.Ordinal);
+        True(files.Length >= 4, $"월드 스펙이 있다 (찾은 수: {files.Length})");
+
+        foreach (var file in files)
+        {
+            string name = Path.GetFileName(file);
+            var world = LivAy.World.View.Unity2D.WorldSpecLoader
+                .Parse(File.ReadAllText(file)).Build();
+            True(!string.IsNullOrEmpty(world.World.Meta.WorldId), $"{name}: worldId가 있다");
+            True(world.World.Regions.Count > 0, $"{name}: 지역이 하나 이상 있다");
+        }
     }
 
     /// <summary>
