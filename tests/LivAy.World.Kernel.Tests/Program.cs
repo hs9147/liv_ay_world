@@ -61,6 +61,7 @@ public static class Program
         ("Shell: 재실 신고 — 이동은 진입 한 번·실패는 상태 불변", WorldPresenceReporting),
         ("계약: 지키지 못하는 Persistence.Save=false를 거절한다", PersistenceNotHonored),
         ("Shell: 튜토리얼 장면 순차 적용 — 중복 방지·Edit 큐잉", SceneSequenceApply),
+        ("저작: 서사→좌표 생성기 — LLM 응답을 세계에 대고 검증한다", SceneGeneration),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -3111,6 +3112,139 @@ public static class Program
             "두 번째는 건너뛴다 — 다시 적용하면 인물이 둘이 된다");
         Eq(1, dup.AppliedCount, "적용 수는 하나");
         True(warnings.Any(w => w.Contains("중복")), "건너뛴 것을 조용히 넘기지 않는다");
+    }
+
+    /// <summary>
+    /// 서사 의도 → 좌표. **저작 시점 도구이고 런타임에 없다** — 그래서 재생 때 다시 부를
+    /// 일이 없고 결정론이 구조로 지켜진다.
+    ///
+    /// 핵심은 생성이 아니라 **검증**이다. LLM 응답을 그대로 믿으면 인물이 벽 안에 서거나
+    /// 몸 없는 인격이 칸을 차지한다. 저작 시점이므로 **거절하고 사람이 고치게 한다** —
+    /// 조용히 옮기면 보고 있는 사람이 문제를 못 본다.
+    /// </summary>
+    private static void SceneGeneration()
+    {
+        var world = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json")).World;
+
+        var intent = new LivAy.World.View.Headless.Authoring.SceneGenerator.SceneIntent
+        {
+            SceneId = "gen-1",
+            Goal = "광장에서 마주친다",
+            Cast =
+            {
+                new LivAy.World.View.Headless.Authoring.SceneGenerator.CastIntent
+                    { CharacterId = "c_ada", TemplateId = "npc.villager" },
+                new LivAy.World.View.Headless.Authoring.SceneGenerator.CastIntent
+                    { CharacterId = "c_ghost", TemplateId = "npc.villager",
+                      HostCharacterId = "c_ada" },
+            },
+        };
+
+        // 정상 — 몸 있는 인물만 좌표를 받는다
+        var ok = Generate(world, intent, Placement(("c_ada", 2, 2)));
+        True(ok.Ok, $"생성: {ok.Error}");
+        var payload = ok.Payload!;
+        Eq("gen-1", (string?)payload["sceneId"], "sceneId는 의도에서 온다");
+        Eq("main", (string?)payload["regionId"], "regionId는 LLM이 정한다");
+        var cast = payload["cast"]!.AsArray();
+        Eq(2, cast.Count, "두 인물 모두 담긴다");
+        Eq(2, (int?)cast[0]!["spawn"]!["x"], "몸 있는 인물은 좌표를 갖는다");
+        True(cast[1]!["spawn"] == null, "빙의한 인격은 좌표가 없다");
+        Eq("c_ada", (string?)cast[1]!["hostCharacterId"], "대신 숙주를 가리킨다");
+
+        // 차단 셀 — authored-village는 (8,8)~(10,8)이 막혀 있다
+        var blocked = Generate(world, intent, Placement(("c_ada", 8, 8)));
+        True(!blocked.Ok, "차단된 칸은 거절된다");
+        True(blocked.Error!.Contains("차단"), $"이유가 분명하다: {blocked.Error}");
+
+        // 범위 밖
+        var oob = Generate(world, intent, Placement(("c_ada", 999, 999)));
+        True(!oob.Ok, "범위 밖은 거절된다");
+        True(oob.Error!.Contains("범위 밖"), $"이유가 분명하다: {oob.Error}");
+
+        // 빙의한 인격에 좌표를 주면 거절 — 몸 없는 인격이 칸을 차지한다
+        var possessed = Generate(world, intent, Placement(("c_ada", 2, 2), ("c_ghost", 3, 3)));
+        True(!possessed.Ok, "빙의 인격의 좌표는 거절된다");
+        True(possessed.Error!.Contains("빙의"), $"이유가 분명하다: {possessed.Error}");
+
+        // 몸 있는 인물의 좌표 누락 — 조용히 빼지 않는다
+        var missing = Generate(world, intent, Placement());
+        True(!missing.Ok, "좌표 없는 인물은 거절된다");
+        True(missing.Error!.Contains("좌표가 없다"), $"이유가 분명하다: {missing.Error}");
+
+        // 없는 지역
+        var badRegion = new System.Text.Json.Nodes.JsonObject
+        {
+            ["regionId"] = "nowhere",
+            ["placements"] = new System.Text.Json.Nodes.JsonArray(),
+        };
+        var region = Generate(world, intent, badRegion);
+        True(!region.Ok, "없는 지역은 거절된다");
+        True(region.Error!.Contains("없는 지역"), $"이유가 분명하다: {region.Error}");
+
+        // LLM이 답하지 않으면 — 삼키지 않는다
+        var noFixture = LivAy.World.View.Headless.Authoring.SceneGenerator.Generate(
+            world, intent,
+            new LivAy.World.View.Headless.Agent.MockLlmClient(
+                new Dictionary<string, System.Text.Json.Nodes.JsonObject>()));
+        True(!noFixture.Ok && noFixture.Error!.Contains("LLM"), "LLM 실패를 그대로 올린다");
+
+        // 생성물이 실제로 적용되는가 — 이 도구의 진짜 판정이다.
+        // 만든 JSON을 운영 파서(`Shell/ScenePayloadLoader`)로 읽어 세계에 적용한다.
+        var rt = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+        int before = host.Live.World.Entities.AliveCount;
+        int positionedBefore = host.Live.World.Components
+            .Store<LivAy.World.Kernel.Domain.Components.GridPosition>().Ordered().Count();
+
+        var parsed = LivAy.World.Shell.Unity2D.ScenePayloadLoader.Parse(
+            ok.Payload!.ToJsonString());
+        var applyResult = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(
+            host, parsed, new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-gen"));
+
+        True(applyResult.Applied, $"생성물이 적용된다: {applyResult.ErrorCode}");
+
+        // **빙의한 인격도 엔티티로 존재한다** — 감정·관계가 인격별로 관리되므로.
+        // 없는 것은 몸이다: `GridPosition`을 갖지 않는다(계약: spawn과 hostCharacterId를
+        // 함께 쓰지 않는다). 그래서 엔티티는 둘 늘고 좌표는 하나만 는다.
+        Eq(before + 2, host.Live.World.Entities.AliveCount, "두 인격 모두 존재한다");
+        Eq(positionedBefore + 1,
+            host.Live.World.Components.Store<LivAy.World.Kernel.Domain.Components.GridPosition>()
+                .Ordered().Count(),
+            "칸을 차지하는 것은 몸 있는 인물 하나뿐이다");
+        Eq(0, applyResult.Warnings.Count,
+            $"거절 없이 적용된다: {string.Join(" / ", applyResult.Warnings)}");
+    }
+
+    private static System.Text.Json.Nodes.JsonObject Placement(
+        params (string Character, int X, int Y)[] placements)
+    {
+        var arr = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (character, x, y) in placements)
+            arr.Add(new System.Text.Json.Nodes.JsonObject
+            {
+                ["characterId"] = character, ["x"] = x, ["y"] = y,
+            });
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["regionId"] = "main", ["placements"] = arr,
+        };
+    }
+
+    private static LivAy.World.View.Headless.Authoring.SceneGenerator.GenerateResult Generate(
+        WorldState world,
+        LivAy.World.View.Headless.Authoring.SceneGenerator.SceneIntent intent,
+        System.Text.Json.Nodes.JsonObject response)
+    {
+        var llm = new LivAy.World.View.Headless.Agent.MockLlmClient(
+            new Dictionary<string, System.Text.Json.Nodes.JsonObject>
+            {
+                [$"placer:{intent.Goal}"] = response,
+            });
+        return LivAy.World.View.Headless.Authoring.SceneGenerator.Generate(world, intent, llm);
     }
 
     private sealed class FakeClock

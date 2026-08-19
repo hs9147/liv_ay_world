@@ -13,6 +13,7 @@ public static class Program
                 "bench" => RunBench(args),
                 "run" => RunWorld(args),
                 "agent" => RunAgent(args),
+                "generate-scene" => RunGenerateScene(args),
                 "parity" => RunParity(args),
                 "plugins" => ListPlugins(args),
                 "save" => RunSave(args),
@@ -67,6 +68,56 @@ public static class Program
             return 2;
         }
         return Agent.AgentRunner.Run(world, task, llm, schemas, trace);
+    }
+
+    /// <summary>
+    /// 서사 의도 → `ScenePayload` 파일. **저작 시점 도구다** — 런타임은 이 산출물을
+    /// 읽기만 한다(`Shell/SceneSequence`). 그래서 재생 때 LLM을 다시 부를 일이 없다.
+    ///
+    /// 지금은 `--mock-llm`만 받는다. 실 LLM은 backend 프록시 경유로 확정돼 있고(D-5)
+    /// 그 규약이 정해지면 같은 자리에 꽂는다 — 생성기는 `ILlmClient`만 안다.
+    /// </summary>
+    private static int RunGenerateScene(string[] args)
+    {
+        string? world = null, intent = null, llm = null, outPath = null;
+        for (int i = 1; i < args.Length - 1; i++)
+        {
+            if (args[i] == "--world") world = args[i + 1];
+            if (args[i] == "--intent") intent = args[i + 1];
+            if (args[i] == "--mock-llm") llm = args[i + 1];
+            if (args[i] == "--out") outPath = args[i + 1];
+        }
+        if (world == null || intent == null || llm == null)
+        {
+            Console.Error.WriteLine("generate-scene: --world, --intent, --mock-llm 필요");
+            return 2;
+        }
+
+        var runtime = WorldSpecLoader.Load(world);
+        var sceneIntent = Authoring.SceneIntentLoader.Load(intent);
+        var result = Authoring.SceneGenerator.Generate(
+            runtime.World, sceneIntent, Agent.MockLlmClient.FromFile(llm));
+
+        if (!result.Ok)
+        {
+            // 저작 시점이므로 보정하지 않고 사람에게 돌려준다 — 조용히 옮기면
+            // 보고 있는 사람이 문제를 못 본다.
+            Console.Error.WriteLine($"generate-scene 거절: {result.Error}");
+            return 1;
+        }
+
+        string json = result.Payload!.ToJsonString(
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        if (outPath == null)
+        {
+            Console.WriteLine(json);
+        }
+        else
+        {
+            File.WriteAllText(outPath, json + "\n");
+            Console.WriteLine($"생성 완료: {outPath}");
+        }
+        return 0;
     }
 
     /// <summary>시나리오를 실행해 Snapshot·CommandLog·해시를 디스크에 저장한다 (설계서 §6.2).</summary>
@@ -211,6 +262,9 @@ public static class Program
         Console.WriteLine("  run --world <spec.json> [--ticks N]  WorldSpec 실행");
         Console.WriteLine("  agent --world <spec.json> --task <task.json> --mock-llm <fixtures.json>");
         Console.WriteLine("        [--trace out.jsonl]          WorldTask 실행 (Phase 2 CI)");
+        Console.WriteLine("  generate-scene --world <spec.json> --intent <intent.json>");
+        Console.WriteLine("        --mock-llm <fixtures.json> [--out <scene.json>]");
+        Console.WriteLine("                                     서사 의도 → ScenePayload (저작 시점)");
         Console.WriteLine("  save [--scenario <f>] [--out <dir>]   Snapshot·CommandLog·해시 저장");
         Console.WriteLine("  replay [--dir <dir>]                 재생 대조 (발산 Tick 보고)");
         Console.WriteLine("  plugins [--dir <dir>]                Plugin 발견·로드");

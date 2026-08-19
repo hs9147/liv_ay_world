@@ -1,0 +1,9 @@
+{
+  "placer:광장에서 경비병과 촌장이 마주친다": {
+    "regionId": "main",
+    "placements": [
+      { "characterId": "c_guard", "x": 12, "y": 3 },
+      { "characterId": "c_elder", "x": 13, "y": 3 }
+    ]
+  }
+}
