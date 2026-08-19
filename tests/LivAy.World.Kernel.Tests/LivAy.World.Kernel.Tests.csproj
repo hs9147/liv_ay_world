@@ -41,6 +41,8 @@
              Link="UnityFirebaseAuthClient.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldRegistrar.cs"
              Link="UnityWorldRegistrar.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldPresence.cs"
+             Link="UnityWorldPresence.cs" />
   </ItemGroup>
 
 </Project>

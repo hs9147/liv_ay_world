@@ -36,6 +36,8 @@ namespace LivAy.World.Shell.Unity2D.Driver
         private HttpEventReportTransport _transport;
         private HttpWorldRegistryTransport _registryTransport;
         private WorldRegistrar _registrar;
+        private HttpWorldPresenceTransport _presenceTransport;
+        private WorldPresence _presence;
         private Task<bool> _inFlight;
         private float _elapsed;
 
@@ -58,12 +60,19 @@ namespace LivAy.World.Shell.Unity2D.Driver
             _registryTransport = new HttpWorldRegistryTransport(
                 BaseUrl, () => IdTokenProvider?.Invoke());
             _registrar = new WorldRegistrar(_registryTransport, warn: Debug.LogWarning);
+            _presenceTransport = new HttpWorldPresenceTransport(
+                BaseUrl, () => IdTokenProvider?.Invoke());
+            _presence = new WorldPresence(_presenceTransport, warn: Debug.LogWarning);
         }
 
         private void OnDestroy()
         {
+            // 자리를 비우고 나간다. 남은 재실 기록은 그 세계를 하역 후보에서 빼 놓는다.
+            // 강제 종료로 이 경로를 못 타면 서버가 활동 시각으로 걸러 낸다.
+            _ = _presence?.LeaveAsync();   // 종료 경로라 기다리지 않는다
             _transport?.Dispose();
             _registryTransport?.Dispose();
+            _presenceTransport?.Dispose();
         }
 
         private void Update()
@@ -85,17 +94,25 @@ namespace LivAy.World.Shell.Unity2D.Driver
                 return;
             _elapsed = 0f;
 
-            // 등록이 먼저다. 레지스트리에 없는 세계로 보고하면 404이고, 커서는 성공에만
-            // 전진하므로 보고가 조용히 영구 정지한다. 등록과 보고를 같은 주기에 몰아서
-            // 하지 않는 이유는 in-flight 가드가 하나이기 때문이다 — 다음 주기가 보고한다.
+            // 등록 → 진입 신고 → 보고. 앞의 둘은 한 주기에 묶는다(in-flight 가드가
+            // 하나다). 레지스트리에 없는 세계로 보고하면 404이고, 진입을 신고하지 않으면
+            // 서버의 재실 표가 비어 **비아토레가 안에 있는 세계도 하역 후보로 올라온다.**
             var meta = Host.Live.World.Meta;
-            if (_registrar != null && !_registrar.IsReady(meta.WorldId))
+            if (_presence != null && !_presence.IsPresentIn(meta.WorldId))
             {
-                _inFlight = _registrar.EnsureRegisteredAsync(meta.WorldId, meta.ParentWorldId);
+                _inFlight = ArriveAsync(meta.WorldId, meta.ParentWorldId);
                 return;
             }
 
             _inFlight = _sender.FlushAsync(Host.Live.World);
+        }
+
+        /// <summary>등록과 진입을 한 번에. 등록이 실패하면 진입은 시도하지 않는다.</summary>
+        private async Task<bool> ArriveAsync(string worldId, string parentWorldId)
+        {
+            if (!await _registrar.EnsureRegisteredAsync(worldId, parentWorldId))
+                return false;
+            return await _presence.EnsurePresentAsync(worldId);
         }
     }
 }

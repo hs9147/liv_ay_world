@@ -58,6 +58,7 @@ public static class Program
         ("Shell: 보고 송신 — 커서 전진·실패 시 재전송·간극 통지", EventReportSending),
         ("Shell: 로그인 — 토큰 갱신 시점·응답 필드·겹침 방지", AuthTokenRefresh),
         ("Shell: 세계 등록 — 한 번만·403은 재시도 금지·실패는 재시도", WorldRegistration),
+        ("Shell: 재실 신고 — 이동은 진입 한 번·실패는 상태 불변", WorldPresenceReporting),
         ("Story: temp→real 캐릭터 병합 (backend char_links)", StoryCharacterMerge),
         ("서사: H-830512 [5회차] 장면 재현", NarrativeSceneH830512),
         ("서사: [6~7회차] 다지역 동시 진행·순서", NarrativeMultiRegionH830512),
@@ -2888,6 +2889,87 @@ public static class Program
             }
             Posts.Add(json);
             return "{\"worldId\":\"w\",\"ownerUid\":\"u1\",\"visibility\":\"private\"}";
+        }
+    }
+
+    /// <summary>
+    /// 재실 신고. **신고하는 쪽이 없어서** 서버의 `world_occupancy` 표가 늘 비어 있었고,
+    /// 그 위에 세운 둘이 함께 헛돌았다 — R-13의 구조적 강제와 "재실자가 있는 세계는
+    /// 내리지 않는다"는 하역 가드. 비아토레가 안에 있는 세계도 후보로 올라올 수 있었다.
+    ///
+    /// **이동은 진입 한 번이다.** 서버가 문서 하나를 덮어쓰므로 A를 먼저 비울 이유가
+    /// 없다 — 비우고 진입이 실패하면 유일한 존재가 어디에도 없게 된다 (D-3 ①).
+    /// </summary>
+    private static void WorldPresenceReporting()
+    {
+        var transport = new FakePresenceTransport();
+        var warnings = new List<string>();
+        var presence = new LivAy.World.Shell.Unity2D.WorldPresence(transport, warnings.Add);
+
+        True(!presence.IsPresentIn("w1"), "신고 전에는 어디에도 없다");
+
+        True(presence.EnsurePresentAsync("w1").GetAwaiter().GetResult(), "진입 신고");
+        Eq("w1", presence.CurrentWorldId, "서버가 아는 세계가 바뀐다");
+        Eq(1, presence.EnterCalls, "한 번 불렀다");
+        True(presence.EnsurePresentAsync("w1").GetAwaiter().GetResult(), "이미 그 세계면 true");
+        Eq(1, presence.EnterCalls, "같은 세계를 다시 신고하지 않는다");
+
+        // 이동 — 진입만 부른다. 퇴장은 부르지 않는다(서버가 한 번의 쓰기로 옮긴다).
+        True(presence.EnsurePresentAsync("w2").GetAwaiter().GetResult(), "다른 세계로 이동");
+        Eq("w2", presence.CurrentWorldId, "옮겨졌다");
+        Eq(2, presence.EnterCalls, "진입 한 번 더");
+        Eq(0, transport.Leaves.Count, "이동에는 퇴장을 부르지 않는다 — 먼저 비우면 유일한 존재가 사라진다");
+
+        // 진입 실패 — 상태를 바꾸지 않는다
+        transport.FailNext = true;
+        True(!presence.EnsurePresentAsync("w3").GetAwaiter().GetResult(), "실패는 false");
+        Eq("w2", presence.CurrentWorldId, "실패하면 서버가 아는 세계도 그대로다");
+        True(warnings.Any(w => w.Contains("진입 신고 실패")), "실패를 알린다");
+        True(presence.EnsurePresentAsync("w3").GetAwaiter().GetResult(), "다음 주기에 다시 시도해 성공");
+
+        // 겹침 방지
+        var gate = new TaskCompletionSource<bool>();
+        transport.Gate = gate;
+        var first = presence.EnsurePresentAsync("w4");
+        var second = presence.EnsurePresentAsync("w4");
+        True(ReferenceEquals(first, second), "겹친 신고는 같은 작업을 공유한다");
+        gate.SetResult(true);
+        True(first.GetAwaiter().GetResult(), "신고 성공");
+
+        // 종료 — 자리를 비운다
+        int before = presence.EnterCalls;
+        True(presence.LeaveAsync().GetAwaiter().GetResult(), "퇴장");
+        Eq("w4", transport.Leaves[^1], "마지막에 있던 세계를 비운다");
+        True(presence.CurrentWorldId == null, "이제 아무 세계에도 없다");
+        Eq(before, presence.EnterCalls, "퇴장이 진입을 부르지 않는다");
+        True(presence.LeaveAsync().GetAwaiter().GetResult(), "두 번째 퇴장은 할 일이 없다");
+        Eq(1, transport.Leaves.Count, "빈 상태에서는 서버를 부르지 않는다");
+    }
+
+    private sealed class FakePresenceTransport : LivAy.World.Shell.Unity2D.IWorldPresenceTransport
+    {
+        public List<string> Enters = new();
+        public List<string> Leaves = new();
+        public bool FailNext;
+        public TaskCompletionSource<bool>? Gate;
+
+        public async Task<string> EnterAsync(string worldId)
+        {
+            if (Gate != null)
+                await Gate.Task;
+            if (FailNext)
+            {
+                FailNext = false;
+                throw new IOException("simulated enter failure");
+            }
+            Enters.Add(worldId);
+            return "{\"worldId\":\"" + worldId + "\",\"leftWorldId\":null}";
+        }
+
+        public Task<string> LeaveAsync(string worldId)
+        {
+            Leaves.Add(worldId);
+            return Task.FromResult("{}");
         }
     }
 
