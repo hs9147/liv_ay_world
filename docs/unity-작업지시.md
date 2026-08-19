@@ -27,9 +27,9 @@
 | **W-10** | ✅ | **어셈블리 OK / `.meta` 커밋 (`5d36275`) / `accepted:true` 확인 / 재전송 `duplicate:true` / 실패경로 `HttpRequestException` + cursor 불변.** Firebase 익명 인증(ID Token) 사용. |
 | **W-11** | ✅ | **실 계정 로그인 성공 / 세계 등록 / `accepted: true` / `duplicate: true` / 갱신 API 확인 / `.meta` 커밋 (`b7356ed`)** |
 | **W-12** | ✅ | **수동 등록 없이 `accepted: true` (커서 0→20) / 재등록 없음(`RegisterCalls=1` 유지) / 403 경고 1회·반복 없음** |
-| **W-13** | ⬜ | **지금 할 것** — 튜토리얼 장면 6개가 실제로 화면에 선다 (`TutorialSceneDriver`) |
+| **W-13** | ✅ | **6장면 적용 + 인물 10명 화면에 섬 + Edit 큐잉 확인.** 진행 중 발견: `StoryAdapterPlugin` 미등록 버그 — 수정함 |
 
-**W-1~W-12 완료. W-13이 남았다** — 장면이 운영 경로에서 처음으로 세계에 닿는다.
+**W-1~W-13 전부 완료. Mac 작업 남은 것 없음.**
 
 > **baseline은 다시 뜨지 않아도 된다.** 2026-08-12에 baseline이 **머신별 블록**으로 바뀌었지만
 > (성능가이드라인 §2.7) 이 Mac의 12항목 블록은 자동 이관돼 그대로 유효하다. 컨테이너 블록이
@@ -674,7 +674,7 @@ summaryOnly 통과 이벤트라 엔티티가 움직여야 보고할 것이 생�
 
 ---
 
-## W-13. 튜토리얼 장면이 실제로 선다 — ⬜ 지금 할 것
+## W-13. 튜토리얼 장면이 실제로 선다 — ✅ 완료 (기록)
 
 **왜 필요한가.** 파서(`ScenePayloadLoader`)와 적용기(`SceneApplier`)는 오래전부터 있었지만
 **부르는 쪽이 없어 장면은 테스트 안에서만 세계에 닿았다.** 이제 앱 셸에 호출자가 생겼다
@@ -728,3 +728,33 @@ summaryOnly 통과 이벤트라 엔티티가 움직여야 보고할 것이 생�
 > **거절된 배치가 있으면 그것이 이 항목의 가장 값진 산출물이다.** 장면은 사람이 좌표까지
 > 적어 둔 것이고, 세계는 범위 밖·차단 셀을 거절한다. 어긋난 곳이 있으면 `warnings`에
 > 남으므로 **좌표 축(LLM 생성기)을 만들기 전에 사람이 쓴 좌표부터 맞는지** 알 수 있다.
+
+### 결과 (2026-08-20) — 그리고 좌표 문제가 아니었다
+
+**1단계에서 전 장면이 `UNKNOWN_COMMAND`로 거절됐다.** `story.enter_scene` 등 커맨드가
+`CommandRegistry`에 없었다 — **`StoryAdapterPlugin`이 어디서도 로드되지 않고 있었다.**
+`Host.Live.Plugins.Loaded`가 항상 0이었다.
+
+**원인**: `View`(`WorldSpecLoader`/`WorldViewRoot`)의 asmdef가 StoryAdapter DLL을 참조하지
+않는다 — D-13(View는 Plugin을 모른다)을 지키느라 그리 된 것인데, 그 결과 **아무도**
+`KernelRuntime.LoadPlugins(new StoryAdapterPlugin())`를 부르지 않는 상태로 남아 있었다.
+Headless의 `PluginLoader.cs` 주석("Unity는 사전 참조 어셈블리를 명시 등록한다")이 약속만
+하고 어디에도 구현되지 않았던 것이다.
+
+**수정**: `ShellDriver`는 이미 StoryAdapter DLL을 참조하므로(asmdef) `TutorialSceneDriver`가
+그 자리를 맡는다. `Update()`에서 `Host`가 연결된 뒤 한 번만 `LoadPlugins`를 부른다(`Start`
+시점엔 `Host`가 비어 있다 — Awake 이후에나 배선된다). 커밋 `4ec1d9e`.
+
+**수정 후 결과:**
+
+| 항목 | 값 |
+|---|---|
+| 1차 재생 (Edit 개입 없음) | `AppliedCount=6`, `entities=0→10` — 인물이 화면에 섰다 |
+| s06-possession | 몸 없는 빙의라 엔티티 수가 그 장면에서는 늘지 않았다(기대대로) |
+| Edit 큐잉 | s01 적용 직전 Edit 전환 → `scene …s01_the_name 적용 보류: WORLD_IN_EDIT_MODE`가 3초마다 반복, 같은 장면에서 멈춤(재시도만, 전진 없음) |
+| Edit → Play 복귀 | **보류됐던 s01부터 이어져** 15초 만에 `AppliedCount=5`까지 재개 — 건너뛴 장면 없음 |
+| `.meta` | 신규 2개(`SceneSequence.cs`, `TutorialSceneDriver.cs`) + `WorldPresence` 관련 2개 + `StreamingAssets` 장면 7개, 커밋 `c8b7573` |
+
+**W-9·W-12에서 겪은 Editor 포커스 스로틀이 여기서도 재발했다** — 이 Mac이 원격
+스트리밍으로 조작되고 있어 MCP가 OS 포커스를 못 얻고, 사용자가 직접 Unity 창을 클릭해야
+`Time.time`이 진행됐다. 매번 재현되는 이 환경의 고정 제약으로 기록해 둔다.
