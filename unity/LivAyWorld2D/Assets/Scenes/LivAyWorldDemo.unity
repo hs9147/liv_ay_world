@@ -379,6 +379,8 @@ GameObject:
   - component: {fileID: 1379651386}
   - component: {fileID: 1379651385}
   - component: {fileID: 1379651384}
+  - component: {fileID: 1379651389}
+  - component: {fileID: 1379651388}
   m_Layer: 0
   m_Name: WorldViewRoot
   m_TagString: Untagged
@@ -452,6 +454,35 @@ Transform:
   - {fileID: 538721898}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1379651388
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1379651383}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 268f1958cfd2f4e18ad7c8000b1a85b2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: LivAyWorld.ShellDriver::LivAy.World.Shell.Unity2D.Driver.LoginPanel
+  WebApiKey: 
+  Driver: {fileID: 1379651389}
+  Show: 1
+--- !u!114 &1379651389
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1379651383}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a370364d933e484d98029f77de019da, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: LivAyWorld.ShellDriver::LivAy.World.Shell.Unity2D.Driver.EventReportDriver
+  BaseUrl: https://liv-ay-world-api-piif6kysvq-uc.a.run.app
+  IntervalSeconds: 5
 --- !u!1 &1751476066
 GameObject:
   m_ObjectHideFlags: 0
