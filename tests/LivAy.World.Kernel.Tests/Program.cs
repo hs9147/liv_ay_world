@@ -75,6 +75,7 @@ public static class Program
         ("생각: AI 대기시간이 Tick으로 재현된다 (성공 기준 6)", ThinkingReplay),
         ("생각: 상한이 끝내고, 늦게 온 응답은 조용하다", ThinkingCap),
         ("배치: 좌표 없는 인물은 저작된 등장 지점에 선다", SpawnPointPlacement),
+        ("원격 장면: 서버가 만든 장면을 받아 적용한다 (D-10)", RemoteScene),
         ("재생: Plugin 있는 세계가 처음으로 재생된다 (성공 기준 6)", ReplayWithPlugins),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
@@ -3586,6 +3587,120 @@ public static class Program
         Enter(repeat, "c_a", "c_b");
         Eq(new GridPos(1, 1), PosOf(repeat, "c_a"), "재실행이 같은 자리를 낸다");
         Eq(new GridPos(4, 4), PosOf(repeat, "c_b"), "재실행이 같은 자리를 낸다");
+    }
+
+    private sealed class FakeScenePayloadTransport : LivAy.World.Shell.Unity2D.IScenePayloadTransport
+    {
+        private readonly Queue<string> _responses = new();
+
+        public List<string> Requests { get; } = new();
+        public Exception FailWith;
+
+        public void Enqueue(string json) => _responses.Enqueue(json);
+
+        public Task<string> FetchAsync(string requestBody)
+        {
+            Requests.Add(requestBody);
+            if (FailWith != null)
+                return Task.FromException<string>(FailWith);
+            return Task.FromResult(_responses.Count > 0 ? _responses.Dequeue() : "{}");
+        }
+    }
+
+    /// <summary>
+    /// 서버가 만든 장면을 받아 적용한다 — 앱 셸이 망을 전담하는 자리(D-10).
+    ///
+    /// <b>SceneSequence와 같은 규칙을 지키는지가 요점이다.</b> 같은 장면을 두 번 적용하면
+    /// 인물이 둘이 되고 감정이 두 번 덮이며, Edit 모드에서 전진해 버리면 그 장면이 영영
+    /// 유실된다. 장면이 자산에서 오느냐 망에서 오느냐만 다르지 규칙은 같아야 한다.
+    /// </summary>
+    private static void RemoteScene()
+    {
+        string root = FindRepoRoot();
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-remote");
+
+        LivAy.World.Kernel.Transactions.WorldHost NewHost()
+        {
+            var rt = WorldSpecLoader.Load(Path.Combine(root,
+                "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+            return new LivAy.World.Kernel.Transactions.WorldHost(rt,
+                new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        }
+
+        string SceneJson(string sceneId) =>
+            "{\"sceneId\":\"" + sceneId + "\",\"regionId\":\"cottage\"," +
+            "\"cast\":[{\"characterId\":\"char_el\",\"templateId\":\"\"}]," +
+            "\"stateDeltas\":[{\"characterId\":\"char_el\"," +
+            "\"emotions\":{\"joy\":0,\"anger\":10,\"sadness\":80,\"pleasure\":0}}]}";
+
+        var host = NewHost();
+        var transport = new FakeScenePayloadTransport();
+        var warnings = new List<string>();
+        var source = new LivAy.World.Shell.Unity2D.RemoteSceneSource(transport, warnings.Add);
+
+        // 요청에 지역 목록이 실린다 — 서버가 지도를 저장하지 않으므로 이것이 유일한 근거다
+        transport.Enqueue(SceneJson("s_remote_1"));
+        True(source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(), "첫 장면이 적용된다");
+        Eq("s_remote_1", source.AppliedSceneId, "적용한 장면을 기억한다");
+
+        var sent = System.Text.Json.Nodes.JsonNode.Parse(transport.Requests[0])!.AsObject();
+        Eq("sess-1", (string?)sent["sessionId"], "세션 id를 보낸다");
+        var regions = sent["regions"]!.AsArray();
+        True(regions.Count >= 6, $"지역 목록을 함께 보낸다: {regions.Count}개");
+        var hall = regions.First(n => (string?)n!["regionId"] == "audience_hall")!;
+        True(((string?)hall["description"] ?? "").Contains("알현실"),
+            $"지역 서술이 실린다 — 없으면 서버가 id의 철자로 짐작한다: '{(string?)hall["description"]}'");
+
+        // 같은 장면이 다시 와도 적용하지 않는다
+        transport.Enqueue(SceneJson("s_remote_1"));
+        True(!source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(),
+            "같은 장면은 다시 적용하지 않는다 — 인물이 둘이 되고 감정이 두 번 덮인다");
+        Eq(1, host.Live.World.Entities.AliveCount, "인물이 늘지 않았다");
+
+        // 새 장면은 적용한다
+        transport.Enqueue(SceneJson("s_remote_2"));
+        True(source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(), "새 장면은 적용된다");
+        Eq("s_remote_2", source.AppliedSceneId, "전진했다");
+
+        // Edit 모드면 전진하지 않는다 — 편집이 끝나면 같은 장면이 다시 시도된다
+        host.EnterEditMode();
+        transport.Enqueue(SceneJson("s_remote_3"));
+        True(!source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(), "Edit 중에는 보류");
+        Eq("s_remote_2", source.AppliedSceneId,
+            "커서가 전진하지 않는다 — 전진하면 그 장면이 영영 유실된다");
+        True(warnings.Exists(w => w.Contains("WORLD_IN_EDIT_MODE")),
+            $"이유가 남는다: {string.Join(" / ", warnings)}");
+
+        host.EnterPlayMode();
+        transport.Enqueue(SceneJson("s_remote_3"));
+        True(source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(),
+            "Play 복귀 후 보류됐던 장면이 이어진다");
+        Eq("s_remote_3", source.AppliedSceneId, "이제 전진했다");
+
+        // 망 실패는 적용 상태를 바꾸지 않는다
+        int before = transport.Requests.Count;
+        transport.FailWith = new Exception("연결 끊김");
+        True(!source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(), "실패는 false");
+        Eq("s_remote_3", source.AppliedSceneId, "실패해도 적용 상태는 그대로다");
+        True(transport.Requests.Count == before + 1, "요청은 나갔다");
+        transport.FailWith = null;
+
+        // 해석 실패도 마찬가지 — 삼키지 않고 남긴다
+        warnings.Clear();
+        transport.Enqueue("이건 JSON이 아니다");
+        True(!source.PollAsync(host, "sess-1", scope).GetAwaiter().GetResult(), "해석 실패는 false");
+        True(warnings.Count > 0, "이유를 남긴다");
+
+        // 서술에 따옴표·개행이 있어도 요청이 깨지지 않는다
+        var quoted = NewHost();
+        quoted.Live.World.Regions["cottage"].Description = "따옴표 \" 와 줄바꿈\n이 있는 서술";
+        string body = LivAy.World.Shell.Unity2D.RemoteSceneSource.BuildRequest(quoted, "s\"1");
+        var reparsed = System.Text.Json.Nodes.JsonNode.Parse(body)!.AsObject();
+        Eq("s\"1", (string?)reparsed["sessionId"], "따옴표가 든 세션 id도 살아 넘어간다");
+        var cottage = reparsed["regions"]!.AsArray()
+            .First(n => (string?)n!["regionId"] == "cottage")!;
+        Eq("따옴표 \" 와 줄바꿈\n이 있는 서술", (string?)cottage["description"],
+            "서술의 따옴표·개행이 그대로 왕복한다");
     }
 
     private static void WorldRegistration()

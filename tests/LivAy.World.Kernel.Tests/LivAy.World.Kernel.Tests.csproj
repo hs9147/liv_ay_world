@@ -38,6 +38,7 @@
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldRegistrar.cs" Link="UnityWorldRegistrar.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldPresence.cs" Link="UnityWorldPresence.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\SceneSequence.cs" Link="UnitySceneSequence.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\RemoteSceneSource.cs" Link="UnityRemoteSceneSource.cs" />
   </ItemGroup>
 
 </Project>
