@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Plugins;
 using LivAy.World.Kernel.Transactions;
@@ -26,8 +29,13 @@ public static class WorldArchive
     public static void Unload(WorldHost host, string dir)
     {
         var world = host.Live.World;
+        // 어느 Plugin으로 돌던 세계인지 함께 남긴다 — Revive/Replay가 같은 조합을
+        // 쓰는지 대조할 수 있어야 한다.
+        var pluginIds = new List<string>();
+        foreach (var manifest in host.Live.Plugins.Loaded)
+            pluginIds.Add(manifest.Id);
         SaveStore.Write(dir, world, host.Live.Bus.ExecutedLog,
-            new[] { (world.Tick, world.ComputeStateHash()) });
+            new[] { (world.Tick, world.ComputeStateHash()) }, pluginIds);
     }
 
     /// <summary>
@@ -41,7 +49,22 @@ public static class WorldArchive
     /// </summary>
     public static WorldHost Revive(string dir, params IWorldPlugin[] plugins)
     {
-        var (_, world) = SaveStore.ReadSnapshot(dir, "initial");
+        var (header, world) = SaveStore.ReadSnapshot(dir, "initial");
+
+        // 저장 시점과 다른 Plugin 조합으로 되살리면 그 세계는 같은 세계가 아니다 —
+        // 없는 Plugin의 Command는 UNKNOWN_COMMAND이고 System이 안 돌아 상태가 갈린다.
+        // Replay가 같은 대조를 하는 것과 짝이다.
+        var given = new List<string>();
+        foreach (var p in plugins ?? Array.Empty<IWorldPlugin>())
+            given.Add(p.Manifest.Id);
+        given.Sort(StringComparer.Ordinal);
+        var saved = new List<string>(header.PluginIds);
+        saved.Sort(StringComparer.Ordinal);
+        if (!given.SequenceEqual(saved))
+            throw new InvalidOperationException(
+                $"Plugin 조합이 저장 시점과 다르다 — 저장[{string.Join(",", saved)}] " +
+                $"부활[{string.Join(",", given)}]");
+
         VisitorPresence.StripFrom(world);
         return new WorldHost(KernelBootstrap.CreateAround(world), plugins);
     }

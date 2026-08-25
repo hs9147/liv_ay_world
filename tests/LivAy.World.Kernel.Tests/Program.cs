@@ -74,6 +74,7 @@ public static class Program
         ("Plugin: 앱 셸이 나중에 설치해도 모든 런타임에 남는다", PluginInstalledAfterHost),
         ("생각: AI 대기시간이 Tick으로 재현된다 (성공 기준 6)", ThinkingReplay),
         ("생각: 상한이 끝내고, 늦게 온 응답은 조용하다", ThinkingCap),
+        ("재생: Plugin 있는 세계가 처음으로 재생된다 (성공 기준 6)", ReplayWithPlugins),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
         ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
@@ -3119,6 +3120,173 @@ public static class Program
             LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
             new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_el" }).Status,
             "늦게 온 응답은 거절되지 않는다 — 세계가 이미 아는 것을 알려줄 뿐이다");
+    }
+
+    /// <summary>
+    /// Component도 Command도 없이 <b>System만</b> 가진 Plugin. 코덱 벽에 걸리지 않아
+    /// 오늘도 저장되는 유일한 종류이고, 그래서 "Replay가 Plugin을 적재하는가"를 실제로
+    /// 검증할 수 있는 유일한 수단이다 — 적재하지 않으면 이 System이 재생에서 돌지 않아
+    /// 상태가 갈린다.
+    /// </summary>
+    private sealed class TickCounterPlugin : LivAy.World.Kernel.Plugins.IWorldPlugin
+    {
+        public const string Key = "plugin.ticker.count";
+
+        public LivAy.World.Kernel.Plugins.PluginManifest Manifest { get; } =
+            new LivAy.World.Kernel.Plugins.PluginManifest
+            {
+                Id = "ticker",
+                Version = "0.1.0",
+                RuntimeVersion = "1.x",
+                SupportedSpatialModes =
+                {
+                    LivAy.World.Kernel.WorldModel.SpatialMode.Grid2D,
+                    LivAy.World.Kernel.WorldModel.SpatialMode.Grid3D,
+                },
+                Permissions = { LivAy.World.Kernel.Plugins.PluginPermission.WorldWrite },
+            };
+
+        public void Register(LivAy.World.Kernel.Plugins.IPluginRegistrar r) =>
+            r.AddSystem(new CounterSystem());
+
+        private sealed class CounterSystem : LivAy.World.Kernel.Simulation.ISystem
+        {
+            public string Id => "ticker.count";
+
+            public void Update(LivAy.World.Kernel.Simulation.SimContext ctx)
+            {
+                ctx.World.Globals.TryGetValue(Key, out var current);
+                ctx.World.Globals[Key] = (int.Parse(current ?? "0") + 1).ToString();
+            }
+        }
+    }
+
+    /// <summary>
+    /// <b>성공 기준 6은 Plugin 있는 세계에서 한 번도 검증된 적이 없었고, 이유가 하나가
+    /// 아니었다.</b> <c>SaveStore.Replay</c>가 <c>LoadPlugins</c>를 부르지 않아 Plugin의
+    /// System이 재생에서 돌지 않는 것이 첫째인데, 그보다 앞에 벽이 둘 더 있다 —
+    /// Headless가 코덱을 전부 소유하고 성공 기준 5 때문에 Plugin을 참조할 수 없어서
+    /// <b>Plugin이 정의한 Component도 Command도 저장되지 않는다</b>.
+    ///
+    /// 이 테스트는 오늘의 경계를 못박는다: 헤더가 Plugin 조합을 싣고 재생이 그것을
+    /// 대조하며(고침), 코덱 두 벽은 <b>이름 있는 예외로 멈춘다</b>(아직 열지 않음).
+    /// 조용히 빠뜨리면 재생이 다른 세계를 만들어 내고 그것이 "해시 불일치"로만 보인다.
+    /// </summary>
+    private static void ReplayWithPlugins()
+    {
+        string root = FindRepoRoot();
+        var scope = new ExecScope(new ActorRef(ActorKind.System, "boot"), "trace-rp");
+        var rt = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+
+        var initial = rt.World.Clone();
+        rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "rp1", Type = CoreCommands.SetGlobal, Source = scope.Actor,
+            Payload = new SetGlobalPayload { Key = "rp.k", Value = "v" },
+        }, scope);
+        for (int i = 0; i < 4; i++) rt.Simulator.RunTick();
+
+        string dir = Path.Combine(Path.GetTempPath(), "livay_replay_plugins");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        LivAy.World.View.Headless.Persistence.SaveStore.Write(dir, initial,
+            rt.Bus.ExecutedLog,
+            new[] { (rt.World.Tick, rt.World.ComputeStateHash()) },
+            new[] { "story" });
+
+        // 헤더가 조합을 싣는다 — 본문을 풀지 않고도 읽힌다
+        var (header, _) = LivAy.World.View.Headless.Persistence.SaveStore
+            .ReadSnapshot(dir, "initial");
+        Eq(1, header.PluginIds.Count, "헤더에 Plugin 조합이 남는다");
+        Eq("story", header.PluginIds[0], "어느 Plugin이었는지 이름으로 남는다");
+
+        // 조합이 다르면 재생을 시작하지 않는다 — 세 경우 모두
+        var missing = LivAy.World.View.Headless.Persistence.SaveStore.Replay(dir);
+        True(!missing.Match, "Plugin 없이 재생하면 실패한다");
+        True(missing.SetupError != null && missing.SetupError.Contains("story"),
+            $"이유가 이름으로 나온다: {missing.SetupError}");
+        Eq(0, missing.CommandsReplayed,
+            "재생을 시작조차 하지 않는다 — 갈린 상태를 만들어 두고 해시로 알리지 않는다");
+
+        var wrong = LivAy.World.View.Headless.Persistence.SaveStore.Replay(dir,
+            new LivAy.World.Plugin.Interaction.InteractionPlugin());
+        True(!wrong.Match && wrong.SetupError != null, "다른 Plugin으로 재생해도 거절된다");
+
+        bool revived = false;
+        try { LivAy.World.View.Headless.Persistence.WorldArchive.Revive(dir); }
+        catch (InvalidOperationException) { revived = true; }
+        True(revived, "Revive도 같은 대조를 한다 — 짝을 이루지 않으면 한쪽으로 새어 나간다");
+
+        // Plugin 없이 저장한 세계는 Plugin 없이 그대로 재생된다 (기존 동작 유지)
+        string plain = Path.Combine(Path.GetTempPath(), "livay_replay_plain");
+        if (Directory.Exists(plain)) Directory.Delete(plain, true);
+        LivAy.World.View.Headless.Persistence.SaveStore.Write(plain, initial,
+            rt.Bus.ExecutedLog, new[] { (rt.World.Tick, rt.World.ComputeStateHash()) });
+        var ok = LivAy.World.View.Headless.Persistence.SaveStore.Replay(plain);
+        True(ok.SetupError == null && ok.Match, $"Plugin 없는 세계는 그대로 재생된다: {ok.SetupError}");
+
+        // ── Plugin을 실제로 적재하는가. System만 가진 Plugin이면 오늘도 저장된다 ──
+        string sysDir = Path.Combine(Path.GetTempPath(), "livay_replay_system_plugin");
+        if (Directory.Exists(sysDir)) Directory.Delete(sysDir, true);
+        var ticked = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/world/authored-village.world.json"));
+        var ticker = new TickCounterPlugin();
+        ticked.LoadPlugins(ticker);
+        var tickedInitial = ticked.World.Clone();
+        for (int i = 0; i < 5; i++) ticked.Simulator.RunTick();
+        Eq("5", ticked.World.Globals[TickCounterPlugin.Key], "System이 5틱 돌았다");
+        LivAy.World.View.Headless.Persistence.SaveStore.Write(sysDir, tickedInitial,
+            ticked.Bus.ExecutedLog,
+            new[] { (ticked.World.Tick, ticked.World.ComputeStateHash()) },
+            new[] { ticker.Manifest.Id });
+
+        var loaded = LivAy.World.View.Headless.Persistence.SaveStore.Replay(
+            sysDir, new TickCounterPlugin());
+        True(loaded.SetupError == null, $"준비 실패: {loaded.SetupError}");
+        True(loaded.Match,
+            "Replay가 Plugin을 적재해 그 System이 재생에서도 돈다 — 적재하지 않으면 " +
+            $"이 System 몫만큼 상태가 갈린다 (발산 tick {loaded.DivergedAtTick}, " +
+            $"{loaded.ExpectedHash:x16} vs {loaded.ActualHash:x16})");
+        Directory.Delete(sysDir, true);
+
+        // ── 아직 열지 않은 벽 둘. 이름 있는 예외로 멈추는지만 확인한다 ──
+        var withPlugin = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+        withPlugin.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(withPlugin,
+            LoadScene(Path.Combine(root,
+                "tests/LivAy.World.Fixtures/story/s01-the-name.scene.json")), scope);
+        string componentWall = "";
+        try
+        {
+            LivAy.World.View.Headless.Persistence.SaveStore.WriteSnapshot(
+                plain, "with_plugin", withPlugin.World);
+        }
+        catch (NotSupportedException e) { componentWall = e.Message; }
+        True(componentWall.Contains("NarrativeState"),
+            $"Plugin Component는 아직 저장되지 않고, 그 사실이 이름으로 멈춘다: {componentWall}");
+
+        string commandWall = "";
+        try
+        {
+            LivAy.World.View.Headless.CommandLogCodec.Encode(new List<CommandEnvelope>
+            {
+                new CommandEnvelope
+                {
+                    CommandId = "pc",
+                    Type = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.SetFlag,
+                    Source = scope.Actor, Tick = 0,
+                    Payload = new LivAy.World.Plugin.StoryAdapter.SetFlagPayload
+                    { FlagId = "f", Value = true },
+                },
+            });
+        }
+        catch (NotSupportedException e) { commandWall = e.Message; }
+        True(commandWall.Contains("story.set_flag"),
+            $"Plugin Command도 아직 저장되지 않는다: {commandWall}");
+
+        Directory.Delete(dir, true);
+        Directory.Delete(plain, true);
     }
 
     private static void WorldRegistration()

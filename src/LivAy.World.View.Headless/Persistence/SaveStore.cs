@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using LivAy.World.Kernel.Bootstrap;
 using LivAy.World.Kernel.Commands;
+using LivAy.World.Kernel.Plugins;
 using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.View.Headless.Persistence;
@@ -29,17 +30,25 @@ public static class SaveStore
         public string SchemaVersion = "";
         public string RuntimeVersion = "";
         public string StateHash = "";
+        /// <summary>
+        /// 이 세계를 돌리던 Plugin id 목록 (사전순). <b>재생에 필요한 정보다</b> —
+        /// Plugin이 등록한 Command는 그 Plugin 없이는 UNKNOWN_COMMAND이고,
+        /// System이 돌지 않으면 상태가 갈린다. 적어 두지 않으면 잘못된 조합으로
+        /// 재생해도 "재생이 실패했다"로만 보인다.
+        /// </summary>
+        public List<string> PluginIds = new List<string>();
     }
 
     // ── 쓰기 ──
 
     public static void Write(string dir, WorldState initial,
-        IReadOnlyList<CommandEnvelope> log, IReadOnlyList<(long Tick, ulong Hash)> hashes)
+        IReadOnlyList<CommandEnvelope> log, IReadOnlyList<(long Tick, ulong Hash)> hashes,
+        IReadOnlyList<string>? pluginIds = null)
     {
         Directory.CreateDirectory(Path.Combine(dir, "snapshots"));
         Directory.CreateDirectory(Path.Combine(dir, "cmdlog"));
 
-        WriteSnapshot(dir, "initial", initial);
+        WriteSnapshot(dir, "initial", initial, pluginIds);
 
         // 세그먼트 롤링 — 하나의 거대 파일을 만들지 않는다
         int segment = 0;
@@ -58,8 +67,12 @@ public static class SaveStore
         File.WriteAllText(Path.Combine(dir, "hashes.jsonl"), lines.ToString());
     }
 
-    public static void WriteSnapshot(string dir, string snapshotId, WorldState world)
+    public static void WriteSnapshot(string dir, string snapshotId, WorldState world,
+        IReadOnlyList<string>? pluginIds = null)
     {
+        var ids = new JsonArray();
+        foreach (var id in SortedIds(pluginIds))
+            ids.Add(id);
         var header = new JsonObject
         {
             ["worldId"] = world.Meta.WorldId,
@@ -68,6 +81,7 @@ public static class SaveStore
             ["schemaVersion"] = world.Meta.SchemaVersion,
             ["runtimeVersion"] = world.Meta.RuntimeVersion,
             ["stateHash"] = world.ComputeStateHash().ToString("x16"),
+            ["plugins"] = ids,
         };
         byte[] body = new JsonSnapshotCodec().Encode(world);
 
@@ -107,6 +121,10 @@ public static class SaveStore
             RuntimeVersion = (string)json["runtimeVersion"]!,
             StateHash = (string)json["stateHash"]!,
         };
+        // 이 필드가 생기기 전의 저장본은 목록이 없다 — 빈 목록으로 읽고, 아래 대조는
+        // "Plugin 없이 저장된 세계"로 판정한다.
+        foreach (var id in (JsonArray?)json["plugins"] ?? new JsonArray())
+            header.PluginIds.Add((string)id!);
         return (header, new JsonSnapshotCodec().Decode(buffer.ToArray()));
     }
 
@@ -141,6 +159,15 @@ public static class SaveStore
         return result;
     }
 
+    /// <summary>Plugin id는 사전순으로 적는다 — 로드 순서가 결정론에 들어가므로(KR-4)
+    /// 목록의 순서도 발견 순서에 흔들리면 안 된다.</summary>
+    private static List<string> SortedIds(IReadOnlyList<string>? ids)
+    {
+        var sorted = new List<string>(ids ?? Array.Empty<string>());
+        sorted.Sort(StringComparer.Ordinal);
+        return sorted;
+    }
+
     private static string SegmentPath(string dir, int segment) =>
         Path.Combine(dir, "cmdlog", $"{segment:D4}.json");
 
@@ -160,19 +187,41 @@ public static class SaveStore
         public ulong InitialHash;
         /// <summary>발산 구간에서 실행된 Command — 버그 재현의 출발점 (성공 기준 6).</summary>
         public List<string> SuspectCommands = new();
+        /// <summary>
+        /// 재생을 시작하지도 못한 이유. Plugin 조합이 저장 시점과 다르면 채워진다 —
+        /// 이걸 두지 않으면 같은 상황이 UNKNOWN_COMMAND 더미와 해시 불일치로만 보이고,
+        /// 원인이 "재생 로직 버그"로 오인된다.
+        /// </summary>
+        public string? SetupError;
     }
 
     /// <summary>
     /// initial snapshot을 복원해 Command Log를 tick 순서대로 재생하고, 기록된 해시와
     /// 대조한다. 불일치하면 첫 발산 Tick과 그 구간의 Command를 보고한다.
     /// </summary>
-    public static ReplayReport Replay(string dir)
+    public static ReplayReport Replay(string dir, params IWorldPlugin[] plugins)
     {
-        var (_, world) = ReadSnapshot(dir, "initial");
+        var (header, world) = ReadSnapshot(dir, "initial");
         var log = ReadCommandLog(dir);
         var hashes = ReadHashes(dir);
 
+        // 저장 시점의 Plugin 조합과 같은가. 다르면 재생을 **시작하지 않는다** —
+        // 없는 Plugin의 Command는 UNKNOWN_COMMAND로 조용히 흘러가고, System이 안 돌아
+        // 상태가 갈린 채 "해시 불일치"로만 나타난다. 원인을 이름으로 말해야 한다.
+        var given = SortedIds(Array.ConvertAll(plugins ?? Array.Empty<IWorldPlugin>(),
+            p => p.Manifest.Id));
+        var saved = SortedIds(header.PluginIds);
+        if (!given.SequenceEqual(saved))
+            return new ReplayReport
+            {
+                Match = false,
+                SetupError = $"Plugin 조합이 다르다 — 저장[{string.Join(",", saved)}] " +
+                             $"재생[{string.Join(",", given)}]",
+            };
+
         var rt = KernelBootstrap.CreateAround(world);
+        if (plugins != null && plugins.Length > 0)
+            rt.LoadPlugins(plugins);
         var scope = new ExecScope(new ActorRef(ActorKind.System, "replay"), "trace-replay");
 
         var byTick = new Dictionary<long, List<CommandEnvelope>>();

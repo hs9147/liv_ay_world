@@ -103,11 +103,30 @@ public static class ComponentJsonCodecs
             }),
     };
 
+    /// <summary>
+    /// 등록되지 않은 스키마는 <b>이름을 대고</b> 멈춘다. 사전 miss를 그대로 흘리면
+    /// <c>KeyNotFoundException</c>만 남아 어느 Component 때문인지도, 왜 없는지도
+    /// 알 수 없다 — 옆의 Command 코덱은 이미 이름을 댄다.
+    ///
+    /// 지금 여기 없는 것은 대부분 <b>Plugin이 정의한 Component</b>다. Headless가
+    /// 코덱을 전부 소유하는데 성공 기준 5(Plugin은 Kernel 재컴파일 없이 설치·제거)
+    /// 때문에 Plugin을 참조할 수 없어서 등록될 자리가 없다. 코덱을 Plugin이 내도록
+    /// 여는 것이 후속이고, 그때까지는 조용히 빠뜨리는 대신 여기서 멈춘다.
+    /// </summary>
+    private static (Writer Write, Reader Read) Codec(string schemaName)
+    {
+        if (Codecs.TryGetValue(schemaName, out var codec))
+            return codec;
+        throw new NotSupportedException(
+            $"no component codec for schema: {schemaName} — " +
+            "Plugin이 정의한 Component는 아직 저장되지 않는다");
+    }
+
     public static JsonObject Write(string schemaName, IComponent component) =>
-        Codecs[schemaName].Write(component);
+        Codec(schemaName).Write(component);
 
     public static IComponent Read(string schemaName, JsonObject json) =>
-        Codecs[schemaName].Read(json);
+        Codec(schemaName).Read(json);
 }
 
 /// <summary>WorldState 전체의 JSON Snapshot 코덱 (ISnapshotCodec 구현).</summary>
