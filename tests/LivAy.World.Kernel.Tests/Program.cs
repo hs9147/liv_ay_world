@@ -2961,9 +2961,18 @@ public static class Program
         True(store.Has(el), "인물이 숙고 중이다");
         Mark();
 
+        Eq(0, store.Get(el).ElapsedTicks, "막 시작했으면 경과는 0이다");
+
         // 응답이 7틱 뒤에 왔다 — 그 7틱이 곧 생각의 길이다.
-        for (int i = 0; i < 7; i++) { rt.Simulator.RunTick(); Mark(); }
+        for (int i = 0; i < 7; i++)
+        {
+            rt.Simulator.RunTick(); Mark();
+            Eq((int)(rt.World.Tick - beganAt), store.Get(el).ElapsedTicks,
+                "경과가 Tick마다 읽힌다 — 끝을 모르는 채로 얼마나 생각했는지는 이것뿐이다");
+        }
         True(store.Has(el), "응답 전에는 계속 생각한다");
+        Eq(7, store.Get(el).ElapsedTicks, "응답 직전 경과 7틱");
+        Eq(100, store.Get(el).LimitTicks, "상한은 그대로 — 경과와 별개로 남는다");
         Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
             new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_el" });
         long endedAt = rt.World.Tick;
@@ -2983,11 +2992,17 @@ public static class Program
         var roy = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
             .FindCharacter(rt.World, "char_roy")!.Value;
         ulong withThinking = rt.World.ComputeStateHash();
-        store.Get(roy).RemainingTicks -= 1;
+        store.Get(roy).ElapsedTicks += 1;
         True(withThinking != rt.World.ComputeStateHash(),
-            "남은 Tick이 StateHash에 들어간다 — 안 들어가면 생각은 세계의 사실이 아니다");
-        store.Get(roy).RemainingTicks += 1;
+            "경과가 StateHash에 들어간다 — 안 들어가면 생각은 세계의 사실이 아니다");
+        store.Get(roy).ElapsedTicks -= 1;
         True(withThinking == rt.World.ComputeStateHash(), "되돌리면 같아진다");
+        // 상한도 해시에 들어가야 한다. 빠지면 Clone이 그것을 흘려도 D-05의 staging
+        // 정합성 검사(해시 동등성)가 통과해 버린다 — 분기한 세계에서만 상한이 0이 된다.
+        store.Get(roy).LimitTicks += 1;
+        True(withThinking != rt.World.ComputeStateHash(),
+            "상한도 StateHash에 들어간다 — 빠지면 Clone 누락을 D-05 검사가 못 잡는다");
+        store.Get(roy).LimitTicks -= 1;
         Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
             new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_roy" });
         Mark();
@@ -3068,10 +3083,25 @@ public static class Program
             { CharacterId = "char_el", MaxTicks = 3 }).ErrorCode,
             "이미 생각 중인데 또 시작하면 거절 — 매 프레임 begin을 부르는 버그가 조용하면 안 된다");
 
+        // 생각 중인 세계를 클론해 본다. D-05는 staging 클론의 해시 동등성으로 정합성을
+        // 판정하므로, Clone이 이 컴포넌트의 어느 필드든 흘리면 여기서 터진다 — 클론이
+        // 실제로 도는 테스트가 없으면 그 검사는 이 컴포넌트를 한 번도 보지 않는다.
+        var host = new LivAy.World.Kernel.Transactions.WorldHost(rt);
+        host.EnterEditMode();
+        var cloneTx = host.Begin();
+        True(cloneTx.Ok, $"생각 중인 세계도 클론된다: {cloneTx.ErrorCode}");
+        var staged = cloneTx.Tx!.Staging.World.Components
+            .Store<LivAy.World.Plugin.StoryAdapter.Thinking>().Get(el);
+        Eq(3, staged.LimitTicks, "클론이 상한을 옮긴다");
+        Eq(0, staged.ElapsedTicks, "클론이 경과를 옮긴다");
+        host.Rollback(cloneTx.Tx!);
+        host.EnterPlayMode();
+
         long before = rt.World.EventSeq;
         long tickBefore = rt.World.Tick;
         rt.Simulator.RunTick(); rt.Simulator.RunTick();
         True(store.Has(el), "상한 전에는 계속 생각한다");
+        Eq(2, store.Get(el).ElapsedTicks, "상한 전 경과");
         rt.Simulator.RunTick();
         True(!store.Has(el), "상한에 닿으면 생각이 끝난다 — 응답이 안 와도 멈춰 있지 않는다");
         Eq(3L, rt.World.Tick - tickBefore, "상한 3틱이 정확히 3틱 뒤에 끝낸다");

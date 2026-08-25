@@ -361,7 +361,8 @@ namespace LivAy.World.Plugin.StoryAdapter
             ctx.World.Components.Store<Thinking>().Set(id, new Thinking
             {
                 CharacterId = p.CharacterId,
-                RemainingTicks = p.MaxTicks,
+                ElapsedTicks = 0,
+                LimitTicks = p.MaxTicks,
             });
             ctx.Events.EmitWithData(ThinkingBeganEvent, id, ("characterId", p.CharacterId));
         }

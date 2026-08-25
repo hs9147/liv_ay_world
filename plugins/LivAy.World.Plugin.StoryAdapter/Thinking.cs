@@ -29,19 +29,33 @@ namespace LivAy.World.Plugin.StoryAdapter
         public string CharacterId = "";
 
         /// <summary>
-        /// 상한까지 남은 Tick. 0에 닿으면 생각이 끝난다 — 호출이 실패했거나 응답이
-        /// 영영 오지 않아도 인물이 영원히 멈춰 있지 않게 한다 (<c>Lifetime</c>과 같은 꼴).
+        /// 생각을 시작한 뒤 지난 Tick. <b>이것이 경과다</b> — 세는 방향이 위로인 이유가 있다.
+        /// 아래로 세면(<c>Lifetime</c> 꼴) 상한을 따로 들고 있어야 경과를 알 수 있는데,
+        /// 정작 보고 싶은 것은 경과이고 상한은 안전망일 뿐이다.
         /// </summary>
-        public int RemainingTicks;
+        public int ElapsedTicks;
+
+        /// <summary>
+        /// 상한. <b>예정된 끝이 아니라 안전망이다</b> — 생각이 언제 끝날지는 응답이 정하고
+        /// 세계는 그것을 모른다. 그래서 <c>ElapsedTicks/LimitTicks</c>를 진행률로 그리면
+        /// 거짓말이 된다: 타임아웃에 가까워진 것이 "거의 다 생각했다"로 보인다.
+        /// 끝을 아는 것(<c>Interactable</c> 쿨다운, <c>Movement</c> 목표)만 진행률을 갖는다.
+        /// </summary>
+        public int LimitTicks;
 
         public void HashInto(StateHasher h)
         {
             h.Add(CharacterId);
-            h.Add(RemainingTicks);
+            h.Add(ElapsedTicks);
+            h.Add(LimitTicks);
         }
 
-        public IComponent Clone() =>
-            new Thinking { CharacterId = CharacterId, RemainingTicks = RemainingTicks };
+        public IComponent Clone() => new Thinking
+        {
+            CharacterId = CharacterId,
+            ElapsedTicks = ElapsedTicks,
+            LimitTicks = LimitTicks,
+        };
     }
 
     /// <summary>
@@ -64,9 +78,8 @@ namespace LivAy.World.Plugin.StoryAdapter
             foreach (var kv in thinking.Ordered())
             {
                 var t = kv.Value;
-                if (t.RemainingTicks > 0)
-                    t.RemainingTicks--;
-                if (t.RemainingTicks == 0)
+                t.ElapsedTicks++;
+                if (t.ElapsedTicks >= t.LimitTicks)
                 {
                     if (ended == null)
                         ended = new List<EntityId>();

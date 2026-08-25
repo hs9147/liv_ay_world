@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://livay.world/schemas/story-adapter/thinking.schema.json",
+  "title": "Thinking v1 (StoryAdapter Plugin Component)",
+  "description": "이 인물이 지금 숙고 중이라는 사실. backend의 AI 호출이 도는 동안 붙어 있다. 지연이 세계에 들어오는 단위는 초가 아니라 Tick이다 — 앱 셸이 호출 시작에 story.begin_thinking, 응답 도착에 story.end_thinking을 발행하고, CommandEnvelope.Tick이 로그에 남으므로 Replay가 같은 길이의 생각을 재현한다.",
+  "type": "object",
+  "properties": {
+    "characterId": {
+      "type": "string",
+      "description": "Story Manager 캐릭터 ID (교차 참조 키). 상한으로 끝날 때 앱 셸에 누구의 생각이 끝났는지 알리는 유일한 경로다."
+    },
+    "elapsedTicks": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "생각을 시작한 뒤 지난 Tick — 경과. 끝을 모르는 채로 관측 가능한 유일한 값이다."
+    },
+    "limitTicks": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "상한. 예정된 끝이 아니라 안전망이다 — 응답이 영영 오지 않아도 인물이 멈춰 있지 않게 한다. elapsedTicks/limitTicks를 진행률로 표시하면 거짓말이 된다: 타임아웃에 가까워진 것이 '거의 다 생각했다'로 보인다. 진행률은 끝을 아는 것(Interactable 쿨다운, Movement 목표)만 갖는다."
+    }
+  },
+  "required": [
+    "characterId",
+    "elapsedTicks",
+    "limitTicks"
+  ],
+  "additionalProperties": false
+}
