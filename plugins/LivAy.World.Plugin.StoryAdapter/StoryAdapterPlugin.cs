@@ -279,6 +279,7 @@ namespace LivAy.World.Plugin.StoryAdapter
     {
         public const string UnknownCharacter = "STORY_UNKNOWN_CHARACTER";
         public const string ValueOutOfRange = "STORY_VALUE_OUT_OF_RANGE";
+        public const string NoSpawnPoint = "STORY_NO_SPAWN_POINT";
         public const string AlreadyThinking = "STORY_ALREADY_THINKING";
     }
 
@@ -413,6 +414,19 @@ namespace LivAy.World.Plugin.StoryAdapter
                 if (region.IsBlocked(member.Spawn))
                     return (ErrorCodes.TileBlocked, $"{member.CharacterId}: {member.Spawn} 차단됨");
             }
+
+            // 좌표를 주지 않은 인물은 저작해 둔 등장 지점에서 자리를 받는다. 모자라면
+            // **거절한다** — 전에는 조용히 (0,0)에 세웠고, 그러면 전원이 한 칸에 겹치고
+            // 그 칸이 차단돼 있어도 위 검사가 건너뛴다(HasSpawn=false라 검사 대상이 아니다).
+            int needed = 0;
+            foreach (var member in p.Cast)
+                if (!member.HasSpawn && member.HostCharacterId.Length == 0
+                    && FindCharacter(ctx.World, member.CharacterId) == null)
+                    needed++;
+            if (needed > 0 && AvailableSpawnPoints(ctx.World, region, p.RegionId).Count < needed)
+                return (StoryErrors.NoSpawnPoint,
+                    $"{p.RegionId}: 좌표 없는 인물 {needed}명을 세울 등장 지점이 모자란다 " +
+                    $"(사용 가능 {AvailableSpawnPoints(ctx.World, region, p.RegionId).Count})");
             return null;
         }
 
@@ -420,6 +434,11 @@ namespace LivAy.World.Plugin.StoryAdapter
         {
             var p = (EnterScenePayload)payload;
             var positions = ctx.World.Components.Store<GridPosition>();
+
+            // 좌표를 주지 않은 인물이 받을 자리. Validate가 개수를 이미 확인했다.
+            var region = ctx.World.Regions[p.RegionId];
+            var autoSpots = AvailableSpawnPoints(ctx.World, region, p.RegionId);
+            int autoUsed = 0;
 
             foreach (var member in p.Cast)
             {
@@ -445,8 +464,9 @@ namespace LivAy.World.Plugin.StoryAdapter
                 }
                 else
                 {
+                    var spot = member.HasSpawn ? member.Spawn : autoSpots[autoUsed++];
                     LivAy.World.Kernel.WorldModel.EntityPlacement.Place(ctx.World, ctx.Events, id,
-                        p.RegionId, member.HasSpawn ? member.Spawn : default);
+                        p.RegionId, spot);
                 }
                 ctx.World.Components.Store<NarrativeState>()
                     .Set(id, new NarrativeState { CharacterId = member.CharacterId });
@@ -463,6 +483,30 @@ namespace LivAy.World.Plugin.StoryAdapter
                 ("sceneId", p.SceneId),
                 ("regionId", p.RegionId),
                 ("castCount", p.Cast.Count.ToString()));
+        }
+
+
+        /// <summary>
+        /// 아직 비어 있는 등장 지점을 <b>선언 순서대로</b> 돌려준다. 순서가 곧 배정
+        /// 순서이므로 정렬하지 않는다 — 같은 장면이 같은 배치를 내야 한다.
+        ///
+        /// 차단된 지점과 이미 누가 서 있는 칸은 건너뛴다. 저작 시점에 찍은 지점이라
+        /// 보통 차단돼 있지 않지만, 편집으로 지형이 바뀌면 그럴 수 있다.
+        /// </summary>
+        private static List<GridPos> AvailableSpawnPoints(
+            LivAy.World.Kernel.WorldModel.WorldState world,
+            LivAy.World.Kernel.WorldModel.Region region, string regionId)
+        {
+            var taken = new HashSet<GridPos>();
+            foreach (var kv in world.Components.Store<GridPosition>().Ordered())
+                if (kv.Value.RegionId == regionId)
+                    taken.Add(kv.Value.Value);
+
+            var free = new List<GridPos>();
+            foreach (var spot in region.SpawnPoints)
+                if (!region.IsBlocked(spot) && !taken.Contains(spot))
+                    free.Add(spot);
+            return free;
         }
 
         // ── story.apply_state_delta ──

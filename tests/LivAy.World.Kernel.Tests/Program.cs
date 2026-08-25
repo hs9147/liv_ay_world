@@ -74,6 +74,7 @@ public static class Program
         ("Plugin: 앱 셸이 나중에 설치해도 모든 런타임에 남는다", PluginInstalledAfterHost),
         ("생각: AI 대기시간이 Tick으로 재현된다 (성공 기준 6)", ThinkingReplay),
         ("생각: 상한이 끝내고, 늦게 온 응답은 조용하다", ThinkingCap),
+        ("배치: 좌표 없는 인물은 저작된 등장 지점에 선다", SpawnPointPlacement),
         ("재생: Plugin 있는 세계가 처음으로 재생된다 (성공 기준 6)", ReplayWithPlugins),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
@@ -1548,6 +1549,11 @@ public static class Program
              "{\"worldId\":\"w\",\"seed\":7,\"regions\":[" +
              "{\"id\":\"hall\",\"description\":\"왕궁의 알현실\",\"width\":8,\"height\":8}," +
              "{\"id\":\"cottage\",\"width\":4,\"height\":4}]}", 7UL),
+            // 등장 지점은 **해시에 들어간다** — 서술과 달리 라벨이 아니라 배치 결과를
+            // 정하는 값이다. 순서도 의미를 가지므로(선언 순 배정) 정렬하지 않는다.
+            ("spawnPoints — 순서가 의미를 갖는다",
+             "{\"worldId\":\"w\",\"seed\":3,\"regions\":[{\"id\":\"r\",\"width\":8,\"height\":8," +
+             "\"spawnPoints\":[{\"x\":5,\"y\":1},{\"x\":1,\"y\":5}]}]}", 3UL),
             ("globals·다중 region",
              "{\"worldId\":\"w\",\"seed\":9,\"spatialMode\":\"grid2d\"," +
              "\"regions\":[{\"id\":\"b\",\"width\":4,\"height\":4},{\"id\":\"a\",\"width\":6,\"height\":6}]," +
@@ -1582,8 +1588,13 @@ public static class Program
             // 서술은 **해시에 들어가지 않는다**(저작 시점 라벨 — Region.Description 참고).
             // 그래서 아래 해시 대조가 이 필드를 봐 주지 않는다 — 여기서 직접 본다.
             for (int i = 0; i < headless.Regions.Count; i++)
+            {
                 Eq(headless.Regions[i].Description, unity.Regions[i].Description,
                     $"[{name}] regions[{i}].description");
+                Eq(string.Join(";", headless.Regions[i].SpawnPoints),
+                    string.Join(";", unity.Regions[i].SpawnPoints),
+                    $"[{name}] regions[{i}].spawnPoints (순서 포함)");
+            }
 
             // 나머지 필드의 최종 판정은 State Hash다. **해시에 기여하는 것만** 여기서
             // 드러난다 — 새 필드를 해시 밖에 두면 위처럼 따로 대조해야 한다.
@@ -3419,6 +3430,10 @@ public static class Program
         True(hallDescription.Length > 0, "원본 서술이 비어 있지 않다 — 아니면 아래가 공허하다");
         Eq(hallDescription, restored.Regions["audience_hall"].Description,
             "지역 서술이 스냅샷을 왕복한다");
+        // 등장 지점은 해시에 들어가므로 위 해시 대조가 이미 보지만, 순서까지 보진 않는다
+        Eq(string.Join(";", withPlugin.World.Regions["cottage"].SpawnPoints),
+            string.Join(";", restored.Regions["cottage"].SpawnPoints),
+            "등장 지점이 순서까지 스냅샷을 왕복한다");
 
         // ── 전체 왕복: 스냅샷 + Command Log. 성공 기준 6이 Plugin 세계에서 성립하는가 ──
         string full = Path.Combine(Path.GetTempPath(), "livay_replay_full");
@@ -3489,6 +3504,88 @@ public static class Program
 
         Directory.Delete(dir, true);
         Directory.Delete(plain, true);
+    }
+
+    /// <summary>
+    /// <b>좌표 없는 cast는 조용히 (0,0)에 섰다.</b> <c>member.HasSpawn ? member.Spawn : default</c>
+    /// — 전원이 한 칸에 겹치고, 그 칸이 차단돼 있어도 검증이 건너뛴다(HasSpawn=false라
+    /// 검사 대상이 아니었다).
+    ///
+    /// <c>spawnPoints</c>는 스키마에도 픽스처에도 있었지만 <b>아무도 읽지 않았다</b>
+    /// (<c>WorldSpec</c>이 "지원 범위는 스키마의 부분집합"이라고 적어 뒀다). 그 자리를
+    /// 채우면 런타임 배치에 LLM이 필요 없어진다 — 차단 셀·범위 밖이 원천적으로 불가능하고,
+    /// 배치가 결정적이라 재생·분기가 그냥 맞는다.
+    /// </summary>
+    private static void SpawnPointPlacement()
+    {
+        var scope = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-spawn");
+
+        LivAy.World.Kernel.Bootstrap.KernelRuntime Fresh()
+        {
+            var r = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+                "tests/LivAy.World.Fixtures/world/spawn-points.world.json"));
+            r.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+            return r;
+        }
+
+        var rt = Fresh();
+        Eq(4, rt.World.Regions["hall"].SpawnPoints.Count,
+            "선언된 지점 4개가 읽힌다 — 그중 (2,3)은 차단이라 사용 가능은 3이다");
+
+        CommandResult Enter(LivAy.World.Kernel.Bootstrap.KernelRuntime r,
+            params string[] characterIds)
+        {
+            var payload = new LivAy.World.Plugin.StoryAdapter.EnterScenePayload
+            { SceneId = "s", RegionId = "hall" };
+            foreach (var id in characterIds)
+                payload.Cast.Add(new LivAy.World.Plugin.StoryAdapter.CastMember
+                { CharacterId = id, TemplateId = "npc.a" });
+            return r.Bus.Execute(new CommandEnvelope
+            {
+                CommandId = "sp", Type = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene,
+                Source = scope.Actor, Payload = payload,
+            }, scope);
+        }
+
+        GridPos PosOf(LivAy.World.Kernel.Bootstrap.KernelRuntime r, string characterId) =>
+            r.World.Components.Store<GridPosition>().Get(
+                LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+                    .FindCharacter(r.World, characterId)!.Value).Value;
+
+        Eq(CommandStatus.Success, Enter(rt, "c_a", "c_b").Status, "좌표 없이 등장한다");
+        // 선언 순서대로 받는다 — 정렬하지 않는다. (2,3)은 차단돼 있어 건너뛴다.
+        Eq(new GridPos(1, 1), PosOf(rt, "c_a"), "첫 인물은 첫 지점");
+        Eq(new GridPos(4, 4), PosOf(rt, "c_b"), "차단된 지점은 건너뛴다");
+        True(PosOf(rt, "c_a") != PosOf(rt, "c_b"), "겹치지 않는다 — 전에는 둘 다 (0,0)이었다");
+
+        // 이미 서 있는 칸은 다시 주지 않는다
+        var again = Enter(rt, "c_c");
+        Eq(CommandStatus.Success, again.Status, $"이어서 등장: {again.ErrorCode}");
+        Eq(new GridPos(6, 6), PosOf(rt, "c_c"), "남은 지점을 받는다");
+
+        // 지점이 모자라면 **거절한다** — 조용히 겹쳐 세우지 않는다
+        var overflow = Enter(rt, "c_d");
+        Eq("STORY_NO_SPAWN_POINT", overflow.ErrorCode,
+            "지점이 다 차면 거절 — 전에는 (0,0)에 겹쳐 세웠다");
+
+        // 좌표를 준 인물은 그대로 간다 (지점을 쓰지 않는다)
+        var explicitRt = Fresh();
+        var withSpawn = new LivAy.World.Plugin.StoryAdapter.EnterScenePayload
+        { SceneId = "s", RegionId = "hall" };
+        withSpawn.Cast.Add(new LivAy.World.Plugin.StoryAdapter.CastMember
+        { CharacterId = "c_x", TemplateId = "npc.a", HasSpawn = true, Spawn = new GridPos(7, 7) });
+        Eq(CommandStatus.Success, explicitRt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "sp2", Type = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene,
+            Source = scope.Actor, Payload = withSpawn,
+        }, scope).Status, "명시 좌표는 그대로");
+        Eq(new GridPos(7, 7), PosOf(explicitRt, "c_x"), "저작된 좌표가 지점보다 우선한다");
+
+        // 배치가 결정적이다 — 같은 장면이 같은 자리를 낸다
+        var repeat = Fresh();
+        Enter(repeat, "c_a", "c_b");
+        Eq(new GridPos(1, 1), PosOf(repeat, "c_a"), "재실행이 같은 자리를 낸다");
+        Eq(new GridPos(4, 4), PosOf(repeat, "c_b"), "재실행이 같은 자리를 낸다");
     }
 
     private static void WorldRegistration()

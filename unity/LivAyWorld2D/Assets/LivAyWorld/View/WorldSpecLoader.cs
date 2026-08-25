@@ -44,6 +44,9 @@ namespace LivAy.World.View.Unity2D
                     Width = (int)r["width"],
                     Height = (int)r["height"],
                 };
+                if (r["spawnPoints"] is JArray spawnPoints)
+                    foreach (var sp in spawnPoints)
+                        region.SpawnPoints.Add(new GridPos((int)sp["x"], (int)sp["y"]));
                 if (r["blocked"] is JArray blocked)
                 {
                     foreach (var cell in blocked)

@@ -287,6 +287,13 @@
       "replannable": false,
       "implemented": true,
       "description": "이미 생각 중인 인물에게 begin_thinking — 앱 셸이 진행 중인 호출을 놓쳤다"
+    },
+    {
+      "code": "STORY_NO_SPAWN_POINT",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "좌표 없는 인물을 세울 등장 지점이 모자란다 — 조용히 (0,0)에 겹쳐 세우지 않는다"
     }
   ]
 }

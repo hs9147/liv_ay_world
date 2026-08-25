@@ -1,0 +1,20 @@
+{
+  "worldId": "spawn_points_fixture",
+  "seed": 77,
+  "spatialMode": "grid2d",
+  "regions": [
+    {
+      "id": "hall",
+      "description": "등장 지점 배정을 검증하는 방. (2,3)은 일부러 차단해 둔다.",
+      "width": 10,
+      "height": 10,
+      "blocked": [[2, 3]],
+      "spawnPoints": [
+        { "x": 1, "y": 1 },
+        { "x": 2, "y": 3 },
+        { "x": 4, "y": 4 },
+        { "x": 6, "y": 6 }
+      ]
+    }
+  ]
+}

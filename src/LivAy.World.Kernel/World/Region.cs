@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using LivAy.World.Kernel.Hashing;
 using LivAy.World.Kernel.Math;
 
@@ -28,6 +29,17 @@ namespace LivAy.World.Kernel.WorldModel
         /// </summary>
         public string Description = "";
 
+        /// <summary>
+        /// 저작 시점에 찍어 둔 등장 지점. <b>런타임 배치가 여기서 나온다</b> — 좌표를
+        /// 주지 않은 인물은 이 목록에서 결정적으로 자리를 받는다.
+        ///
+        /// <b>해시에 들어간다.</b> <see cref="Description"/>과 달리 이것은 라벨이 아니라
+        /// 배치 결과를 정하는 값이다 — 바뀌면 같은 장면이 다른 세계를 만든다.
+        ///
+        /// 순서가 의미를 갖는다(선언 순으로 배정). 그래서 정렬하지 않는다.
+        /// </summary>
+        public List<GridPos> SpawnPoints = new List<GridPos>();
+
         private readonly byte[] _collision;   // 0 = 통과 가능, 1 = 차단
 
         public Region(string regionId, int width, int height)
@@ -55,6 +67,8 @@ namespace LivAy.World.Kernel.WorldModel
             h.Add(RegionId);
             h.Add(Width); h.Add(Height);
             h.Add(_collision);
+            h.Add(SpawnPoints.Count);
+            foreach (var p in SpawnPoints) { h.Add(p.X); h.Add(p.Y); }
         }
 
         // ── Snapshot 지원 ──

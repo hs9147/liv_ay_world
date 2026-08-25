@@ -34,6 +34,12 @@ public static class WorldSpecLoader
                 Width = (int)r["width"]!,
                 Height = (int)r["height"]!,
             };
+            if (r["spawnPoints"] is JsonArray spawnPoints)
+                foreach (var sp in spawnPoints)
+                {
+                    var o = (JsonObject)sp!;
+                    region.SpawnPoints.Add(new GridPos((int)o["x"]!, (int)o["y"]!));
+                }
             if (r["blocked"] is JsonArray blocked)
             {
                 foreach (var cell in blocked)

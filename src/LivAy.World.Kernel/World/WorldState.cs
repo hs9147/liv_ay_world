@@ -80,6 +80,7 @@ namespace LivAy.World.Kernel.WorldModel
                 var region = new Region(kv.Value.RegionId, kv.Value.Width, kv.Value.Height)
                 {
                     Description = kv.Value.Description,
+                    SpawnPoints = new List<Math.GridPos>(kv.Value.SpawnPoints),
                 };
                 region.ImportCollision(kv.Value.ExportCollision());
                 clone.Regions.Add(kv.Key, region);

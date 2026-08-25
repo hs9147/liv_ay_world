@@ -15,7 +15,7 @@ namespace LivAy.World.Kernel.WorldModel
     /// ParityScenario와 같은 이유다: 양쪽에 구성 로직을 중복하면 "같은 Spec이면
     /// 같은 월드"라는 전제 자체가 검증 대상이 된다 (성공 기준 1).
     ///
-    /// 지원 범위는 스키마의 부분집합이다. <c>spawnPoints</c>·<c>adjacentRegions</c>는
+    /// 지원 범위는 스키마의 부분집합이다. <c>adjacentRegions</c>는
     /// Kernel에 대응 상태가 없어 읽지 않는다.
     /// </summary>
     public sealed class WorldSpec
@@ -60,6 +60,7 @@ namespace LivAy.World.Kernel.WorldModel
                 var region = new Region(spec.Id, spec.Width, spec.Height)
                 {
                     Description = spec.Description,
+                    SpawnPoints = new List<GridPos>(spec.SpawnPoints),
                 };
                 foreach (var p in spec.Blocked)
                 {
@@ -137,6 +138,8 @@ namespace LivAy.World.Kernel.WorldModel
         public string Id = "";
         /// <summary>사람이 읽는 이름·서술. <see cref="Region.Description"/> 참고.</summary>
         public string Description = "";
+        /// <summary>저작 시점 등장 지점. <see cref="Region.SpawnPoints"/> 참고.</summary>
+        public List<GridPos> SpawnPoints = new List<GridPos>();
         public int Width;
         public int Height;
         public List<GridPos> Blocked = new List<GridPos>();

@@ -245,6 +245,7 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
             {
                 ["id"] = kv.Value.RegionId,
                 ["description"] = kv.Value.Description,
+                ["spawnPoints"] = SpawnArray(kv.Value.SpawnPoints),
                 ["width"] = kv.Value.Width,
                 ["height"] = kv.Value.Height,
                 ["collision"] = Convert.ToBase64String(kv.Value.ExportCollision()),
@@ -258,6 +259,14 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
         root["globals"] = globals;
 
         return System.Text.Encoding.UTF8.GetBytes(root.ToJsonString());
+    }
+
+    private static JsonArray SpawnArray(System.Collections.Generic.List<GridPos> points)
+    {
+        var arr = new JsonArray();
+        foreach (var p in points)
+            arr.Add(new JsonObject { ["x"] = p.X, ["y"] = p.Y });
+        return arr;
     }
 
     public WorldState Decode(byte[] data)
@@ -299,6 +308,11 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
                 // 이 필드가 생기기 전의 저장본에는 없다 — 없으면 빈 문자열이다.
                 Description = (string?)r["description"] ?? "",
             };
+            foreach (var sp in (JsonArray?)r["spawnPoints"] ?? new JsonArray())
+            {
+                var o = (JsonObject)sp!;
+                region.SpawnPoints.Add(new GridPos((int)o["x"]!, (int)o["y"]!));
+            }
             region.ImportCollision(Convert.FromBase64String((string)r["collision"]!));
             world.Regions.Add(region.RegionId, region);
         }
