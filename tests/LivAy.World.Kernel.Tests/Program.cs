@@ -72,6 +72,8 @@ public static class Program
         ("분기: 편집으로 세계가 증가 — 부모 생존·로그 절단 (R-5)", BranchPublish),
         ("분기: 자식은 새 이름과 계보를 갖는다 (R-5 정체성)", BranchIdentity),
         ("Plugin: 앱 셸이 나중에 설치해도 모든 런타임에 남는다", PluginInstalledAfterHost),
+        ("생각: AI 대기시간이 Tick으로 재현된다 (성공 기준 6)", ThinkingReplay),
+        ("생각: 상한이 끝내고, 늦게 온 응답은 조용하다", ThinkingCap),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
         ("분기: 부모의 원자 교체를 건너서도 분기점 이력 승계", BranchAcrossReplaceCommit),
@@ -2904,6 +2906,189 @@ public static class Program
         {
             Eq("PLUGIN_LOAD_AFTER_TX", e.Code, "이유가 분명하다");
         }
+    }
+
+    private static LivAy.World.Kernel.Bootstrap.KernelRuntime StoryWorldWithCast(ExecScope scope)
+    {
+        string root = FindRepoRoot();
+        var rt = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+        rt.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt, LoadScene(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/s01-the-name.scene.json")), scope);
+        return rt;
+    }
+
+    /// <summary>
+    /// <b>AI 호출 대기시간 = 인물의 생각 시간.</b> 지연은 이 시스템에서 가장 재현 불가능한
+    /// 값인데(모델 부하·망·리전), 그것을 세계 상태로 들이면서 결정론이 깨지지 않는가.
+    ///
+    /// 깨지지 않는다 — 세계에 들어오는 것이 "몇 초"가 아니라 <b>끝 커맨드가 몇 번째 Tick에
+    /// 왔나</b>이기 때문이다. CommandEnvelope.Tick이 로그에 남으므로 재생은 같은 Tick에 같은
+    /// 커맨드를 다시 실행하고, 그래서 <b>같은 길이의 생각</b>이 재현된다.
+    ///
+    /// 재생 순서는 SaveStore.Replay와 같게 맞춘다: 해당 Tick의 시스템이 돈 뒤에 그 Tick에서
+    /// 발행된 Command가 적용된다.
+    /// </summary>
+    private static void ThinkingReplay()
+    {
+        var shell = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-think");
+        var rt = StoryWorldWithCast(shell);
+        long sceneLogCount = rt.Bus.ExecutedLog.Count;
+
+        CommandResult Issue(string type, object payload) => rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "think", Type = type, Source = shell.Actor, Payload = payload,
+        }, shell);
+
+        var store = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>();
+        var el = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(rt.World, "char_el")!.Value;
+
+        // 매 Tick 해시를 남긴다. 생각 중인 구간에서만 상태가 갈리므로 마지막 해시 하나로는
+        // 부족하다 — 생각이 끝난 뒤에는 두 세계가 다시 같아진다.
+        var hashByTick = new Dictionary<long, ulong>();
+        void Mark() => hashByTick[rt.World.Tick] = rt.World.ComputeStateHash();
+
+        // 호출 시작. 상한 100은 실제 대기(7틱)보다 훨씬 크다 — 상한이 아니라 응답이 끝낸다.
+        Mark();
+        for (int i = 0; i < 3; i++) { rt.Simulator.RunTick(); Mark(); }
+        Eq(CommandStatus.Success, Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_el", MaxTicks = 100 }).Status, "생각 시작");
+        long beganAt = rt.World.Tick;
+        True(store.Has(el), "인물이 숙고 중이다");
+        Mark();
+
+        // 응답이 7틱 뒤에 왔다 — 그 7틱이 곧 생각의 길이다.
+        for (int i = 0; i < 7; i++) { rt.Simulator.RunTick(); Mark(); }
+        True(store.Has(el), "응답 전에는 계속 생각한다");
+        Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
+            new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_el" });
+        long endedAt = rt.World.Tick;
+        True(!store.Has(el), "응답이 오면 생각이 끝난다");
+        Eq(7L, endedAt - beganAt, "생각의 길이는 Tick으로 잰다");
+        Mark();
+
+        for (int i = 0; i < 2; i++) { rt.Simulator.RunTick(); Mark(); }
+        long finalTick = rt.World.Tick;
+        // 생각이 **세계 상태인가**를 먼저 못박는다. Tick 자체가 해시에 들어가므로
+        // (WorldState.ComputeStateHash) Tick별 해시가 다른 것만으로는 아무것도 증명되지
+        // 않는다 — 같은 Tick에서 남은 시간만 바꿔 보아야 한다. 여기가 무너지면 아래
+        // 재생 대조는 Thinking을 전혀 보지 않는 채로도 통과한다.
+        Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_roy", MaxTicks = 50 });
+        var roy = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(rt.World, "char_roy")!.Value;
+        ulong withThinking = rt.World.ComputeStateHash();
+        store.Get(roy).RemainingTicks -= 1;
+        True(withThinking != rt.World.ComputeStateHash(),
+            "남은 Tick이 StateHash에 들어간다 — 안 들어가면 생각은 세계의 사실이 아니다");
+        store.Get(roy).RemainingTicks += 1;
+        True(withThinking == rt.World.ComputeStateHash(), "되돌리면 같아진다");
+        Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
+            new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_roy" });
+        Mark();
+
+        // ── 재생: 장면 적용분은 StoryWorldWithCast가 이미 재현했으므로 그 뒤의 로그만 돌린다 ──
+        var replay = StoryWorldWithCast(shell);
+        var byTick = new Dictionary<long, List<CommandEnvelope>>();
+        foreach (var cmd in rt.Bus.ExecutedLog.Skip((int)sceneLogCount))
+        {
+            if (!byTick.TryGetValue(cmd.Tick, out var list))
+                byTick[cmd.Tick] = list = new List<CommandEnvelope>();
+            list.Add(cmd);
+        }
+        var replayStore = replay.World.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>();
+        var replayEl = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(replay.World, "char_el")!.Value;
+
+        long replayBegan = -1, replayEnded = -1;
+        void ApplyAt(long tick)
+        {
+            if (byTick.TryGetValue(tick, out var commands))
+                foreach (var cmd in commands)
+                    replay.Bus.Execute(cmd, shell);
+        }
+        ApplyAt(replay.World.Tick);
+        for (long tick = replay.World.Tick + 1; tick <= finalTick; tick++)
+        {
+            replay.Simulator.RunTick();
+            ApplyAt(tick);
+            bool thinking = replayStore.Has(replayEl);
+            if (thinking && replayBegan < 0) replayBegan = tick;
+            if (!thinking && replayBegan >= 0 && replayEnded < 0) replayEnded = tick;
+            True(hashByTick[tick] == replay.World.ComputeStateHash(),
+                $"tick {tick} 해시 일치: {hashByTick[tick]:x16} vs {replay.World.ComputeStateHash():x16}");
+        }
+
+        Eq(beganAt, replayBegan, "재생이 같은 Tick에 생각을 시작한다");
+        Eq(endedAt, replayEnded, "재생이 같은 Tick에 생각을 끝낸다");
+        Eq(7L, replayEnded - replayBegan,
+            "재생이 같은 길이의 생각을 재현한다 — 벽시계를 상태에 넣었다면 불가능하다");
+        True(hashByTick[finalTick] == replay.World.ComputeStateHash(),
+            "마지막 StateHash 일치");
+    }
+
+    /// <summary>
+    /// 응답이 영영 오지 않아도 인물이 멈춰 있으면 안 된다. 상한이 끝내고, 그 뒤에 늦게
+    /// 도착한 응답은 <b>거절하지 않는다</b> — 세계가 이미 아는 것을 알려줄 뿐이다.
+    /// 반대로 이미 생각 중인데 또 시작하는 것은 앱 셸이 진행 중인 호출을 놓친 것이라 거절한다.
+    /// </summary>
+    private static void ThinkingCap()
+    {
+        var shell = new ExecScope(new ActorRef(ActorKind.Plugin, "app-shell"), "trace-cap");
+        var rt = StoryWorldWithCast(shell);
+        CommandResult Issue(string type, object payload) => rt.Bus.Execute(new CommandEnvelope
+        {
+            CommandId = "cap", Type = type, Source = shell.Actor, Payload = payload,
+        }, shell);
+
+        var store = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>();
+        var el = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(rt.World, "char_el")!.Value;
+
+        Eq(ErrorCodes.InvalidArgs, Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_el", MaxTicks = 0 }).ErrorCode, "상한 0은 거절된다");
+        Eq("STORY_UNKNOWN_CHARACTER", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "ghost", MaxTicks = 5 }).ErrorCode, "미등장 캐릭터 거절");
+
+        Issue(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_el", MaxTicks = 3 });
+        Eq("STORY_ALREADY_THINKING", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_el", MaxTicks = 3 }).ErrorCode,
+            "이미 생각 중인데 또 시작하면 거절 — 매 프레임 begin을 부르는 버그가 조용하면 안 된다");
+
+        long before = rt.World.EventSeq;
+        long tickBefore = rt.World.Tick;
+        rt.Simulator.RunTick(); rt.Simulator.RunTick();
+        True(store.Has(el), "상한 전에는 계속 생각한다");
+        rt.Simulator.RunTick();
+        True(!store.Has(el), "상한에 닿으면 생각이 끝난다 — 응답이 안 와도 멈춰 있지 않는다");
+        Eq(3L, rt.World.Tick - tickBefore, "상한 3틱이 정확히 3틱 뒤에 끝낸다");
+
+        var ended = rt.World.Events.All()
+            .Where(e => e.Seq > before
+                && e.Type == LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ThinkingEndedEvent)
+            .ToList();
+        Eq(1, ended.Count, "끝났다는 사실이 이벤트로 나간다 — 앱 셸이 그것을 알아야 한다");
+        Eq("char_el", ended[0].GetData("characterId"),
+            "누구의 생각이 끝났는지 실려 나간다 — 상한 경로에서는 이것이 유일한 통로다");
+
+        // 뒤늦게 온 응답: 정상적인 경합이므로 거절하지 않는다
+        Eq(CommandStatus.Success, Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
+            new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_el" }).Status,
+            "늦게 온 응답은 거절되지 않는다 — 세계가 이미 아는 것을 알려줄 뿐이다");
     }
 
     private static void WorldRegistration()

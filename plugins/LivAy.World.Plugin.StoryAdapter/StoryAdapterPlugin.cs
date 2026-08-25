@@ -89,10 +89,23 @@ namespace LivAy.World.Plugin.StoryAdapter
         public string RealCharacterId = "";
     }
 
+    public sealed class BeginThinkingPayload
+    {
+        public string CharacterId = "";
+        /// <summary>생각의 상한 Tick. 응답이 영영 안 와도 인물이 멈춰 있지 않게 한다.</summary>
+        public int MaxTicks;
+    }
+
+    public sealed class EndThinkingPayload
+    {
+        public string CharacterId = "";
+    }
+
     public static class StoryErrors
     {
         public const string UnknownCharacter = "STORY_UNKNOWN_CHARACTER";
         public const string ValueOutOfRange = "STORY_VALUE_OUT_OF_RANGE";
+        public const string AlreadyThinking = "STORY_ALREADY_THINKING";
     }
 
     /// <summary>
@@ -108,9 +121,13 @@ namespace LivAy.World.Plugin.StoryAdapter
         public const string SetFlag = "story.set_flag";
         public const string MergeCharacter = "story.merge_character";
         public const string ExitScene = "story.exit_scene";
+        public const string BeginThinking = "story.begin_thinking";
+        public const string EndThinking = "story.end_thinking";
         public const string SceneEnteredEvent = "story.SCENE_ENTERED";
         public const string StateChangedEvent = "story.STATE_CHANGED";
         public const string CharacterMergedEvent = "story.CHARACTER_MERGED";
+        public const string ThinkingBeganEvent = "story.THINKING_BEGAN";
+        public const string ThinkingEndedEvent = "story.THINKING_ENDED";
 
         /// <summary>characterId → EntityId 매핑. Globals에 두어 Snapshot·Clone을 함께 탄다.</summary>
         private const string CastKeyPrefix = "plugin.story.char.";
@@ -134,6 +151,8 @@ namespace LivAy.World.Plugin.StoryAdapter
         public void Register(IPluginRegistrar r)
         {
             r.AddComponent<NarrativeState>();
+            r.AddComponent<Thinking>();
+            r.AddSystem(new ThinkingSystem());
 
             var write = new[] { PluginPermission.WorldWrite, PluginPermission.EventEmit };
             r.AddCommand(new CommandDescriptor(EnterScene, ValidateEnterScene, ExecuteEnterScene,
@@ -148,6 +167,10 @@ namespace LivAy.World.Plugin.StoryAdapter
             r.AddCommand(new CommandDescriptor(SetProgress, ValidateProgress, ExecuteProgress,
                 requiredPermissions: write));
             r.AddCommand(new CommandDescriptor(SetFlag, ValidateFlag, ExecuteFlag,
+                requiredPermissions: write));
+            r.AddCommand(new CommandDescriptor(BeginThinking, ValidateBeginThinking, ExecuteBeginThinking,
+                requiredPermissions: write));
+            r.AddCommand(new CommandDescriptor(EndThinking, ValidateEndThinking, ExecuteEndThinking,
                 requiredPermissions: write));
             r.AddCommand(new CommandDescriptor(MergeCharacter, ValidateMerge, ExecuteMerge,
                 requiredPermissions: new[]
@@ -310,6 +333,57 @@ namespace LivAy.World.Plugin.StoryAdapter
             }
 
             ctx.Events.EmitWithData(StateChangedEvent, id, ("characterId", p.CharacterId));
+        }
+
+        // ── story.begin_thinking / story.end_thinking ──
+
+        private static (string, string)? ValidateBeginThinking(CommandContext ctx, object payload)
+        {
+            if (!(payload is BeginThinkingPayload p))
+                return (ErrorCodes.InvalidArgs, "payload must be BeginThinkingPayload");
+            var id = FindCharacter(ctx.World, p.CharacterId);
+            if (id == null)
+                return (StoryErrors.UnknownCharacter, $"등장하지 않은 캐릭터: {p.CharacterId}");
+            if (p.MaxTicks < 1)
+                return (ErrorCodes.InvalidArgs, $"상한 {p.MaxTicks}는 1 이상이어야 한다");
+            // 이미 생각 중인데 또 시작하면 앱 셸이 진행 중인 호출을 놓친 것이다. 조용히
+            // 시계를 되감으면 매 프레임 begin을 부르는 버그가 "영원히 생각하는 인물"로만
+            // 보인다 — 거절해서 시끄럽게 만든다.
+            if (ctx.World.Components.Store<Thinking>().Has(id.Value))
+                return (StoryErrors.AlreadyThinking, $"{p.CharacterId}는 이미 생각 중이다");
+            return null;
+        }
+
+        private static void ExecuteBeginThinking(CommandContext ctx, object payload, CommandResult result)
+        {
+            var p = (BeginThinkingPayload)payload;
+            var id = FindCharacter(ctx.World, p.CharacterId)!.Value;
+            ctx.World.Components.Store<Thinking>().Set(id, new Thinking
+            {
+                CharacterId = p.CharacterId,
+                RemainingTicks = p.MaxTicks,
+            });
+            ctx.Events.EmitWithData(ThinkingBeganEvent, id, ("characterId", p.CharacterId));
+        }
+
+        private static (string, string)? ValidateEndThinking(CommandContext ctx, object payload)
+        {
+            if (!(payload is EndThinkingPayload p))
+                return (ErrorCodes.InvalidArgs, "payload must be EndThinkingPayload");
+            if (FindCharacter(ctx.World, p.CharacterId) == null)
+                return (StoryErrors.UnknownCharacter, $"등장하지 않은 캐릭터: {p.CharacterId}");
+            // 생각 중이 아닌 인물에게 와도 거절하지 않는다. 상한이 먼저 끝냈고 응답이
+            // 뒤늦게 온 경우인데, 그건 앱 셸의 버그가 아니라 정상적인 경합이다 —
+            // 늦게 온 end는 세계가 이미 아는 것을 알려줄 뿐이다.
+            return null;
+        }
+
+        private static void ExecuteEndThinking(CommandContext ctx, object payload, CommandResult result)
+        {
+            var p = (EndThinkingPayload)payload;
+            var id = FindCharacter(ctx.World, p.CharacterId)!.Value;
+            if (ctx.World.Components.Store<Thinking>().Remove(id))
+                ctx.Events.EmitWithData(ThinkingEndedEvent, id, ("characterId", p.CharacterId));
         }
 
         // ── story.set_progress / story.set_flag ──

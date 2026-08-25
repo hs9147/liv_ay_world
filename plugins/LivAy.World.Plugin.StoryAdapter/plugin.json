@@ -8,21 +8,28 @@
     "grid3d"
   ],
   "components": [
-    "NarrativeState"
+    "NarrativeState",
+    "Thinking"
   ],
-  "systems": [],
+  "systems": [
+    "story.thinking"
+  ],
   "commands": [
     "story.enter_scene",
     "story.apply_state_delta",
     "story.set_progress",
     "story.set_flag",
     "story.merge_character",
-    "story.exit_scene"
+    "story.exit_scene",
+    "story.begin_thinking",
+    "story.end_thinking"
   ],
   "events": [
     "story.SCENE_ENTERED",
     "story.STATE_CHANGED",
-    "story.CHARACTER_MERGED"
+    "story.CHARACTER_MERGED",
+    "story.THINKING_BEGAN",
+    "story.THINKING_ENDED"
   ],
   "permissions": [
     "world.read",
