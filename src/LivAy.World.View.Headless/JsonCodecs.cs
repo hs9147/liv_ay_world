@@ -356,7 +356,7 @@ public static class CommandLogCodec
         return System.Text.Encoding.UTF8.GetBytes(arr.ToJsonString());
     }
 
-    public static List<CommandEnvelope> Decode(byte[] data)
+    public static List<CommandEnvelope> Decode(byte[] data, CommandRegistry? registry = null)
     {
         var result = new List<CommandEnvelope>();
         foreach (var n in (JsonArray)JsonNode.Parse(data)!)
@@ -369,7 +369,7 @@ public static class CommandLogCodec
                 Type = type,
                 Source = new ActorRef((ActorKind)(int)c["actorKind"]!, (string)c["actorId"]!),
                 Tick = (long)c["tick"]!,
-                Payload = ReadPayload(type, (JsonObject)c["payload"]!),
+                Payload = ReadPayload(type, (JsonObject)c["payload"]!, registry),
             });
         }
         return result;
@@ -394,10 +394,29 @@ public static class CommandLogCodec
             ["value"] = ((SetGlobalPayload)payload).Value,
         },
         CoreCommands.SetComponent => WriteSetComponent((SetComponentPayload)payload),
-        _ => throw new NotSupportedException($"no payload codec for command: {type}"),
+        _ => WritePortablePayload(type, payload),
     };
 
-    private static object ReadPayload(string type, JsonObject json) => type switch
+    /// <summary>
+    /// Core가 아닌 Command — Plugin이 등록한 것이다. payload가 스스로 적을 수 있으면
+    /// 그렇게 한다 (<see cref="IPortable"/>). Component 쪽과 같은 규칙이다.
+    /// </summary>
+    private static JsonObject WritePortablePayload(string type, object payload)
+    {
+        if (payload is not IPortable portable)
+            throw new NotSupportedException(
+                $"no payload codec for command: {type} — Core도 아니고 " +
+                $"payload가 {nameof(IPortable)}도 구현하지 않았다");
+        var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        portable.WriteFields(fields);
+        var json = new JsonObject();
+        foreach (var kv in fields)
+            json[kv.Key] = kv.Value;
+        return json;
+    }
+
+    private static object ReadPayload(string type, JsonObject json,
+        CommandRegistry? registry) => type switch
     {
         CoreCommands.SpawnEntity => ReadSpawn(json),
         CoreCommands.MoveEntity => new MoveEntityPayload
@@ -421,8 +440,33 @@ public static class CommandLogCodec
             Component = ComponentJsonCodecs.Read(
                 (string)json["schema"]!, (JsonObject)json["d"]!),
         },
-        _ => throw new NotSupportedException($"no payload codec for command: {type}"),
+        _ => ReadPortablePayload(type, json, registry),
     };
+
+    /// <summary>
+    /// 로그는 Command 타입 <b>이름</b>만 담으므로 payload를 만들려면 타입이 있어야 하고,
+    /// View는 Plugin 타입을 참조할 수 없다(성공 기준 5). Plugin이 등록 시 선언한
+    /// <see cref="CommandDescriptor.PayloadType"/>에서 가져온다.
+    /// </summary>
+    private static object ReadPortablePayload(string type, JsonObject json,
+        CommandRegistry? registry)
+    {
+        var payloadType = registry?.Resolve(type)?.PayloadType;
+        if (payloadType == null)
+            throw new NotSupportedException(
+                $"no payload codec for command: {type} — Core도 아니고 " +
+                "Plugin이 payloadType을 선언하지 않았거나 그 Plugin이 적재되지 않았다");
+        var instance = Activator.CreateInstance(payloadType);
+        if (instance is not IPortable portable)
+            throw new NotSupportedException(
+                $"no payload codec for command: {type} — payload가 " +
+                $"{nameof(IPortable)}을 구현하지 않았다");
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var kv in json)
+            fields[kv.Key] = (string)kv.Value!;
+        portable.ReadFields(fields);
+        return portable;
+    }
 
     private static JsonObject WriteSpawn(SpawnEntityPayload p)
     {

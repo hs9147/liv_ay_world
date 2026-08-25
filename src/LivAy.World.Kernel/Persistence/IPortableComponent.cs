@@ -4,7 +4,8 @@ using LivAy.World.Kernel.Ecs;
 namespace LivAy.World.Kernel.Persistence
 {
     /// <summary>
-    /// 스스로 저장될 수 있는 Component. <b>Plugin이 정의한 Component가 저장되는 유일한 길이다.</b>
+    /// 스스로 저장될 수 있는 것 — Component와 Command payload가 이것을 구현한다.
+    /// <b>Plugin이 정의한 것이 저장되는 유일한 길이다.</b>
     ///
     /// <b>왜 필요한가.</b> 코덱은 View 어셈블리에 있고(D-09), View는 성공 기준 5(Plugin은
     /// Kernel 재컴파일 없이 설치·제거) 때문에 Plugin을 참조할 수 없다. 그래서 Plugin이
@@ -22,12 +23,17 @@ namespace LivAy.World.Kernel.Persistence
     /// (예: <c>rel.char_el.affection</c>). <c>HashInto</c>가 기여하는 필드는 여기에도
     /// 전부 있어야 한다 — 빠진 필드는 왕복에서 조용히 기본값이 되고, 그 세계는 다른 세계다.
     /// </summary>
-    public interface IPortableComponent : IComponent
+    public interface IPortable
     {
         /// <summary>자신을 평탄한 필드로 적는다.</summary>
         void WriteFields(IDictionary<string, string> fields);
 
         /// <summary>적힌 필드에서 자신을 복원한다. 새 인스턴스에 대고 호출된다.</summary>
         void ReadFields(IReadOnlyDictionary<string, string> fields);
+    }
+
+    /// <summary>스스로 저장될 수 있는 Component. 위 규칙을 그대로 따른다.</summary>
+    public interface IPortableComponent : IComponent, IPortable
+    {
     }
 }

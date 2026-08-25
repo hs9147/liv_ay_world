@@ -4,13 +4,36 @@ using LivAy.World.Kernel.Commands;
 using LivAy.World.Kernel.Domain.Components;
 using LivAy.World.Kernel.Events;
 using LivAy.World.Kernel.Ecs;
+using System.Globalization;
 using LivAy.World.Kernel.Math;
+using LivAy.World.Kernel.Persistence;
 using LivAy.World.Kernel.Plugins;
 using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.Plugin.StoryAdapter
 {
     // ── Command Payload (schemas/story-adapter/story-adapter-contract.md §산출물 3) ──
+
+    /// <summary>
+    /// 평탄 필드 값 변환. 숫자는 <c>InvariantCulture</c>로 적는다 — 로케일에 따라
+    /// 표기가 달라지면 같은 세계가 기계마다 다르게 저장된다.
+    /// </summary>
+    internal static class PortableFields
+    {
+        public static string Num(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+        public static int Int(string value) => int.Parse(value, CultureInfo.InvariantCulture);
+
+        /// <summary>null이면 키를 아예 넣지 않는다 — "안 보냈다"와 "0을 보냈다"는 다르다.</summary>
+        public static void WriteOptional(IDictionary<string, string> fields, string key, int? value)
+        {
+            if (value != null)
+                fields[key] = Num(value.Value);
+        }
+
+        public static int? ReadOptional(IReadOnlyDictionary<string, string> fields, string key) =>
+            fields.TryGetValue(key, out var raw) ? Int(raw) : (int?)null;
+    }
 
     public sealed class CastMember
     {
@@ -27,18 +50,63 @@ namespace LivAy.World.Plugin.StoryAdapter
         public string HostCharacterId = "";
     }
 
-    public sealed class EnterScenePayload
+    public sealed class EnterScenePayload : IPortable
     {
         public string SceneId = "";
         public string RegionId = "";
         public List<CastMember> Cast = new List<CastMember>();
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["sceneId"] = SceneId;
+            fields["regionId"] = RegionId;
+            fields["castCount"] = PortableFields.Num(Cast.Count);
+            for (int i = 0; i < Cast.Count; i++)
+            {
+                string k = $"cast.{i}.";
+                fields[k + "characterId"] = Cast[i].CharacterId;
+                fields[k + "templateId"] = Cast[i].TemplateId;
+                fields[k + "hostCharacterId"] = Cast[i].HostCharacterId;
+                // 좌표는 있을 때만 적는다 — HasSchema=false와 "(0,0)에 있다"를 가른다.
+                if (Cast[i].HasSpawn)
+                {
+                    fields[k + "x"] = PortableFields.Num(Cast[i].Spawn.X);
+                    fields[k + "y"] = PortableFields.Num(Cast[i].Spawn.Y);
+                }
+            }
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            SceneId = fields["sceneId"];
+            RegionId = fields["regionId"];
+            Cast = new List<CastMember>();
+            int count = PortableFields.Int(fields["castCount"]);
+            for (int i = 0; i < count; i++)
+            {
+                string k = $"cast.{i}.";
+                var member = new CastMember
+                {
+                    CharacterId = fields[k + "characterId"],
+                    TemplateId = fields[k + "templateId"],
+                    HostCharacterId = fields[k + "hostCharacterId"],
+                };
+                if (fields.TryGetValue(k + "x", out var x))
+                {
+                    member.HasSpawn = true;
+                    member.Spawn = new GridPos(PortableFields.Int(x),
+                        PortableFields.Int(fields[k + "y"]));
+                }
+                Cast.Add(member);
+            }
+        }
     }
 
     /// <summary>
     /// 지정된 필드만 갱신한다. 값은 backend가 이미 클램핑한 0~100 절대값이지만,
     /// 신뢰 경계를 넘어오므로 Command 검증에서 다시 확인한다 (기획서 §10 이중 방어).
     /// </summary>
-    public sealed class ApplyStateDeltaPayload
+    public sealed class ApplyStateDeltaPayload : IPortable
     {
         public string CharacterId = "";
         public int? Joy, Anger, Sadness, Pleasure;
@@ -48,6 +116,52 @@ namespace LivAy.World.Plugin.StoryAdapter
         /// </summary>
         public SortedDictionary<string, RelationDelta> Relations =
             new SortedDictionary<string, RelationDelta>(StringComparer.Ordinal);
+
+        private const string RelationPrefix = "rel.";
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["characterId"] = CharacterId;
+            PortableFields.WriteOptional(fields, "joy", Joy);
+            PortableFields.WriteOptional(fields, "anger", Anger);
+            PortableFields.WriteOptional(fields, "sadness", Sadness);
+            PortableFields.WriteOptional(fields, "pleasure", Pleasure);
+            foreach (var kv in Relations)
+            {
+                // 상대는 남기고 축은 보낸 것만 — 축이 전부 null인 상대도 보존해야 한다.
+                fields[RelationPrefix + kv.Key] = "";
+                string k = RelationPrefix + kv.Key + ".";
+                PortableFields.WriteOptional(fields, k + "affection", kv.Value.Affection);
+                PortableFields.WriteOptional(fields, k + "hostility", kv.Value.Hostility);
+                PortableFields.WriteOptional(fields, k + "trust", kv.Value.Trust);
+                PortableFields.WriteOptional(fields, k + "fear", kv.Value.Fear);
+            }
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            CharacterId = fields["characterId"];
+            Joy = PortableFields.ReadOptional(fields, "joy");
+            Anger = PortableFields.ReadOptional(fields, "anger");
+            Sadness = PortableFields.ReadOptional(fields, "sadness");
+            Pleasure = PortableFields.ReadOptional(fields, "pleasure");
+            Relations = new SortedDictionary<string, RelationDelta>(StringComparer.Ordinal);
+            foreach (var kv in fields)
+            {
+                if (!kv.Key.StartsWith(RelationPrefix, StringComparison.Ordinal)
+                    || kv.Key.IndexOf('.', RelationPrefix.Length) >= 0)
+                    continue;   // 상대 표시 키만 — 축 키는 아래에서 이름으로 읽는다
+                string target = kv.Key.Substring(RelationPrefix.Length);
+                string k = kv.Key + ".";
+                Relations[target] = new RelationDelta
+                {
+                    Affection = PortableFields.ReadOptional(fields, k + "affection"),
+                    Hostility = PortableFields.ReadOptional(fields, k + "hostility"),
+                    Trust = PortableFields.ReadOptional(fields, k + "trust"),
+                    Fear = PortableFields.ReadOptional(fields, k + "fear"),
+                };
+            }
+        }
     }
 
     /// <summary>지정된 축만 갱신한다 — null은 "이 축은 건드리지 않는다".</summary>
@@ -56,16 +170,40 @@ namespace LivAy.World.Plugin.StoryAdapter
         public int? Affection, Hostility, Trust, Fear;
     }
 
-    public sealed class SetProgressPayload
+    public sealed class SetProgressPayload : IPortable
     {
         public string EventId = "";
         public int Value;
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["eventId"] = EventId;
+            fields["value"] = PortableFields.Num(Value);
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            EventId = fields["eventId"];
+            Value = PortableFields.Int(fields["value"]);
+        }
     }
 
-    public sealed class SetFlagPayload
+    public sealed class SetFlagPayload : IPortable
     {
         public string FlagId = "";
         public bool Value;
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["flagId"] = FlagId;
+            fields["value"] = Value ? "1" : "0";
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            FlagId = fields["flagId"];
+            Value = fields["value"] == "1";
+        }
     }
 
     /// <summary>
@@ -78,27 +216,63 @@ namespace LivAy.World.Plugin.StoryAdapter
     /// 인물이 월드에서 빠진다. <b>죽음인지 단순 퇴장인지의 의미는 backend가 갖는다</b> —
     /// World는 "더 이상 이 세계에 없다"만 표현한다.
     /// </summary>
-    public sealed class ExitScenePayload
+    public sealed class ExitScenePayload : IPortable
     {
         public string CharacterId = "";
+
+        public void WriteFields(IDictionary<string, string> fields) =>
+            fields["characterId"] = CharacterId;
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields) =>
+            CharacterId = fields["characterId"];
     }
 
-    public sealed class MergeCharacterPayload
+    public sealed class MergeCharacterPayload : IPortable
     {
         public string TempCharacterId = "";
         public string RealCharacterId = "";
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["tempCharacterId"] = TempCharacterId;
+            fields["realCharacterId"] = RealCharacterId;
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            TempCharacterId = fields["tempCharacterId"];
+            RealCharacterId = fields["realCharacterId"];
+        }
     }
 
-    public sealed class BeginThinkingPayload
+    public sealed class BeginThinkingPayload : IPortable
     {
         public string CharacterId = "";
         /// <summary>생각의 상한 Tick. 응답이 영영 안 와도 인물이 멈춰 있지 않게 한다.</summary>
         public int MaxTicks;
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["characterId"] = CharacterId;
+            fields["maxTicks"] = PortableFields.Num(MaxTicks);
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            CharacterId = fields["characterId"];
+            MaxTicks = PortableFields.Int(fields["maxTicks"]);
+        }
     }
 
-    public sealed class EndThinkingPayload
+    public sealed class EndThinkingPayload : IPortable
     {
         public string CharacterId = "";
+
+        public void WriteFields(IDictionary<string, string> fields) =>
+            fields["characterId"] = CharacterId;
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields) =>
+            CharacterId = fields["characterId"];
     }
 
     public static class StoryErrors
@@ -161,31 +335,34 @@ namespace LivAy.World.Plugin.StoryAdapter
                     PluginPermission.WorldWrite,
                     PluginPermission.EntitySpawn,
                     PluginPermission.EventEmit,
-                }));
+                },
+                payloadType: typeof(EnterScenePayload)));
             r.AddCommand(new CommandDescriptor(ApplyStateDelta, ValidateDelta, ExecuteDelta,
-                requiredPermissions: write));
+                requiredPermissions: write, payloadType: typeof(ApplyStateDeltaPayload)));
             r.AddCommand(new CommandDescriptor(SetProgress, ValidateProgress, ExecuteProgress,
-                requiredPermissions: write));
+                requiredPermissions: write, payloadType: typeof(SetProgressPayload)));
             r.AddCommand(new CommandDescriptor(SetFlag, ValidateFlag, ExecuteFlag,
-                requiredPermissions: write));
+                requiredPermissions: write, payloadType: typeof(SetFlagPayload)));
             r.AddCommand(new CommandDescriptor(BeginThinking, ValidateBeginThinking, ExecuteBeginThinking,
-                requiredPermissions: write));
+                requiredPermissions: write, payloadType: typeof(BeginThinkingPayload)));
             r.AddCommand(new CommandDescriptor(EndThinking, ValidateEndThinking, ExecuteEndThinking,
-                requiredPermissions: write));
+                requiredPermissions: write, payloadType: typeof(EndThinkingPayload)));
             r.AddCommand(new CommandDescriptor(MergeCharacter, ValidateMerge, ExecuteMerge,
                 requiredPermissions: new[]
                 {
                     PluginPermission.WorldWrite,
                     PluginPermission.EntityDestroy,
                     PluginPermission.EventEmit,
-                }));
+                },
+                payloadType: typeof(MergeCharacterPayload)));
             r.AddCommand(new CommandDescriptor(ExitScene, ValidateExit, ExecuteExit,
                 requiredPermissions: new[]
                 {
                     PluginPermission.WorldWrite,
                     PluginPermission.EntityDestroy,
                     PluginPermission.EventEmit,
-                }));
+                },
+                payloadType: typeof(ExitScenePayload)));
         }
 
         // ── characterId ↔ EntityId ──

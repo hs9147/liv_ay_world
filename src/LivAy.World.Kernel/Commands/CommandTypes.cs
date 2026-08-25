@@ -123,18 +123,29 @@ namespace LivAy.World.Kernel.Commands
         /// </summary>
         public IReadOnlyList<Plugins.PluginPermission> RequiredPermissions { get; }
 
+        /// <summary>
+        /// 이 Command의 payload 타입. <b>Command Log 복원이 쓴다</b> — 로그는 Command
+        /// 타입 <i>이름</i>만 담으므로 payload를 만들려면 타입이 있어야 하고, View는
+        /// Plugin 타입을 참조할 수 없다(성공 기준 5). Core Command는 View가 코덱을
+        /// 직접 들고 있어 비워 둔다; <see cref="Persistence.IPortable"/>을 구현한
+        /// payload를 쓰는 Plugin Command가 채운다.
+        /// </summary>
+        public Type? PayloadType { get; }
+
         public CommandDescriptor(
             string type,
             Func<CommandContext, object, (string Code, string Message)?> validate,
             Action<CommandContext, object, CommandResult> execute,
             bool isWrite = true,
-            IReadOnlyList<Plugins.PluginPermission>? requiredPermissions = null)
+            IReadOnlyList<Plugins.PluginPermission>? requiredPermissions = null,
+            Type? payloadType = null)
         {
             Type = type;
             IsWrite = isWrite;
             Validate = validate;
             Execute = execute;
             RequiredPermissions = requiredPermissions ?? Array.Empty<Plugins.PluginPermission>();
+            PayloadType = payloadType;
         }
     }
 

@@ -3289,25 +3289,72 @@ public static class Program
         Eq(4, restored.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>()
             .Ordered().First().Value.ElapsedTicks, "생각의 경과도 왕복한다");
 
-        // ── 아직 열지 않은 벽: Plugin Command payload 코덱 ──
-        string commandWall = "";
-        try
+        // ── 전체 왕복: 스냅샷 + Command Log. 성공 기준 6이 Plugin 세계에서 성립하는가 ──
+        string full = Path.Combine(Path.GetTempPath(), "livay_replay_full");
+        if (Directory.Exists(full)) Directory.Delete(full, true);
+        var live = WorldSpecLoader.Load(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
+        var storyPlugin = new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin();
+        live.LoadPlugins(storyPlugin);
+        var liveInitial = live.World.Clone();
+
+        // story.* 전 종류가 로그에 들어가게 한다 — 한 종류만 되면 나머지는 미검증이다
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(live, LoadScene(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/s01-the-name.scene.json")), scope);
+        // 빙의 장면도 넣는다 — 좌표 없는 cast가 로그를 왕복해야 한다. 왕복에서 좌표가
+        // 생기면 몸 없는 인격이 칸을 차지하고, 그것은 계약이 막는 바로 그 상태다.
+        LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(live, LoadScene(Path.Combine(root,
+            "tests/LivAy.World.Fixtures/story/s06-possession.scene.json")), scope);
+        void Cmd(string type, object payload) => live.Bus.Execute(new CommandEnvelope
         {
-            LivAy.World.View.Headless.CommandLogCodec.Encode(new List<CommandEnvelope>
-            {
-                new CommandEnvelope
-                {
-                    CommandId = "pc",
-                    Type = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.SetFlag,
-                    Source = scope.Actor, Tick = 0,
-                    Payload = new LivAy.World.Plugin.StoryAdapter.SetFlagPayload
-                    { FlagId = "f", Value = true },
-                },
-            });
-        }
-        catch (NotSupportedException e) { commandWall = e.Message; }
-        True(commandWall.Contains("story.set_flag"),
-            $"Plugin Command payload는 아직 저장되지 않고, 그 사실이 이름으로 멈춘다: {commandWall}");
+            CommandId = $"full_{live.Bus.ExecutedLog.Count}", Type = type,
+            Source = scope.Actor, Payload = payload,
+        }, scope);
+        Cmd(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking,
+            new LivAy.World.Plugin.StoryAdapter.BeginThinkingPayload
+            { CharacterId = "char_el", MaxTicks = 50 });
+        for (int i2 = 0; i2 < 3; i2++) live.Simulator.RunTick();
+        Cmd(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EndThinking,
+            new LivAy.World.Plugin.StoryAdapter.EndThinkingPayload { CharacterId = "char_el" });
+        for (int i2 = 0; i2 < 2; i2++) live.Simulator.RunTick();
+
+        var loggedTypes = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var c in live.Bus.ExecutedLog)
+            loggedTypes.Add(c.Type);
+        True(loggedTypes.Contains(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene)
+            && loggedTypes.Contains(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta)
+            && loggedTypes.Contains(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ExitScene)
+            && loggedTypes.Contains(LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.BeginThinking),
+            $"로그에 story.* 여러 종류가 들어 있다: {string.Join(",", loggedTypes)}");
+
+        LivAy.World.View.Headless.Persistence.SaveStore.Write(full, liveInitial,
+            live.Bus.ExecutedLog,
+            new[] { (live.World.Tick, live.World.ComputeStateHash()) },
+            new[] { storyPlugin.Manifest.Id });
+
+        // 코덱의 일은 하류가 그 필드를 쓰든 말든 **충실한 왕복**이다. 빙의한 인물의
+        // "좌표 없음"은 하류가 어차피 무시해서 세계 해시로는 드러나지 않는다 —
+        // 로그를 직접 읽어 못박는다. 여기가 새면 계약(spawn과 host를 함께 쓰지 않는다)이
+        // 저장을 한 번 지날 때마다 조용히 무너진다.
+        var decoded = LivAy.World.View.Headless.Persistence.SaveStore.ReadCommandLog(
+            full, live.Registry);
+        var possession = decoded.Last(c =>
+            c.Type == LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.EnterScene);
+        var yuna = ((LivAy.World.Plugin.StoryAdapter.EnterScenePayload)possession.Payload)
+            .Cast.First(m => m.CharacterId == "char_yuna");
+        True(!yuna.HasSpawn, "빙의한 인물은 좌표 없이 왕복한다 — 생기면 몸 없는 인격이 칸을 차지한다");
+        Eq("char_el", yuna.HostCharacterId, "숙주가 왕복한다");
+
+        var round = LivAy.World.View.Headless.Persistence.SaveStore.Replay(
+            full, new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        True(round.SetupError == null, $"준비 실패: {round.SetupError}");
+        True(round.CommandsReplayed >= loggedTypes.Count,
+            $"Plugin Command가 실제로 재생됐다 ({round.CommandsReplayed}건)");
+        True(round.Match,
+            $"Plugin 세계가 스냅샷+로그까지 전부 왕복한다 — 발산 tick {round.DivergedAtTick}, " +
+            $"{round.ExpectedHash:x16} vs {round.ActualHash:x16}, " +
+            $"의심 Command: {string.Join(" / ", round.SuspectCommands)}");
+        Directory.Delete(full, true);
 
         Directory.Delete(dir, true);
         Directory.Delete(plain, true);

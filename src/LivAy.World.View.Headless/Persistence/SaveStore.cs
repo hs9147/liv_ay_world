@@ -129,7 +129,11 @@ public static class SaveStore
         return (header, new JsonSnapshotCodec(plugins).Decode(buffer.ToArray()));
     }
 
-    public static List<CommandEnvelope> ReadCommandLog(string dir)
+    /// <param name="registry">
+    /// Plugin Command의 payload 타입을 알려면 필요하다 — 로그는 이름만 담는다.
+    /// Core만 있는 저장본은 없어도 읽힌다.
+    /// </param>
+    public static List<CommandEnvelope> ReadCommandLog(string dir, CommandRegistry? registry = null)
     {
         var log = new List<CommandEnvelope>();
         string cmdDir = Path.Combine(dir, "cmdlog");
@@ -139,7 +143,7 @@ public static class SaveStore
         var files = Directory.GetFiles(cmdDir, "*.json");
         Array.Sort(files, StringComparer.Ordinal);   // 0000, 0001, ... 순서 보장
         foreach (var file in files)
-            log.AddRange(CommandLogCodec.Decode(File.ReadAllBytes(file)));
+            log.AddRange(CommandLogCodec.Decode(File.ReadAllBytes(file), registry));
         return log;
     }
 
@@ -203,7 +207,6 @@ public static class SaveStore
     public static ReplayReport Replay(string dir, params IWorldPlugin[] plugins)
     {
         var (header, world) = ReadSnapshot(dir, "initial", plugins ?? Array.Empty<IWorldPlugin>());
-        var log = ReadCommandLog(dir);
         var hashes = ReadHashes(dir);
 
         // 저장 시점의 Plugin 조합과 같은가. 다르면 재생을 **시작하지 않는다** —
@@ -223,6 +226,10 @@ public static class SaveStore
         var rt = KernelBootstrap.CreateAround(world);
         if (plugins != null && plugins.Length > 0)
             rt.LoadPlugins(plugins);
+
+        // 로그는 런타임을 세운 뒤에 읽는다 — Plugin Command의 payload 타입이
+        // 그 Registry에만 있다.
+        var log = ReadCommandLog(dir, rt.Registry);
         var scope = new ExecScope(new ActorRef(ActorKind.System, "replay"), "trace-replay");
 
         var byTick = new Dictionary<long, List<CommandEnvelope>>();
