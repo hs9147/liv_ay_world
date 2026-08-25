@@ -40,6 +40,7 @@ namespace LivAy.World.View.Unity2D
                 var region = new RegionSpec
                 {
                     Id = (string)r["id"],
+                    Description = (string)r["description"] ?? "",
                     Width = (int)r["width"],
                     Height = (int)r["height"],
                 };

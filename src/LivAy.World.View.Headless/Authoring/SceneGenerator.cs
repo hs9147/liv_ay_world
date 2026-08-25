@@ -152,6 +152,11 @@ public static class SceneGenerator
             regions.Add(new JsonObject
             {
                 ["regionId"] = kv.Key,
+                ["description"] = kv.Value.Description,
+                // 서술이 없으면 LLM은 id의 철자로 짐작할 수밖에 없다 — 튜토리얼이
+                // 도는 것은 id가 우연히 영단어라서이고 그건 설계가 아니라 운이다.
+                // backend는 장소를 자연어로 말하므로(current_site.region/place) 이쪽에도
+                // 사람이 읽을 이름이 있어야 둘이 이어진다.
                 ["width"] = kv.Value.Width,
                 ["height"] = kv.Value.Height,
                 ["blocked"] = blocked,

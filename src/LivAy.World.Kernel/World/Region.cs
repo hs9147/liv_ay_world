@@ -14,6 +14,20 @@ namespace LivAy.World.Kernel.WorldModel
         public int Width { get; }
         public int Height { get; }
 
+        /// <summary>
+        /// 사람이 읽는 이 지역의 이름·서술. <b>StateHash에 넣지 않는다</b> —
+        /// <c>WorldMeta.ParentWorldId</c>와 같은 성격이다. 저작 시점 라벨이라 고쳐도
+        /// 세계의 물리는 바뀌지 않는데, 해시에 넣으면 오타 수정 한 번에 리플레이가 깨진다.
+        /// (<c>WorldId</c>는 반대로 넣는다 — 그것이 없으면 두 세계를 구별할 수 없다.)
+        ///
+        /// <b>왜 필요한가.</b> backend는 장소를 자연어로 말한다
+        /// (<c>current_site{region, place}</c>, <c>location_keyword</c>, <c>Background.description</c>).
+        /// 그것을 <c>regionId</c>로 옮기려면 세계 쪽에도 사람이 읽을 이름이 있어야 한다 —
+        /// 지금까지 튜토리얼이 도는 것은 픽스처 id가 우연히 영단어(<c>cottage</c>·<c>hall</c>)라
+        /// LLM이 짐작할 수 있었기 때문이고, 그건 설계가 아니라 운이다.
+        /// </summary>
+        public string Description = "";
+
         private readonly byte[] _collision;   // 0 = 통과 가능, 1 = 차단
 
         public Region(string regionId, int width, int height)

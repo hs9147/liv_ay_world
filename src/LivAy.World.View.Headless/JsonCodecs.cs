@@ -244,6 +244,7 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
             regions.Add(new JsonObject
             {
                 ["id"] = kv.Value.RegionId,
+                ["description"] = kv.Value.Description,
                 ["width"] = kv.Value.Width,
                 ["height"] = kv.Value.Height,
                 ["collision"] = Convert.ToBase64String(kv.Value.ExportCollision()),
@@ -293,7 +294,11 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
         foreach (var n in (JsonArray)root["regions"]!)
         {
             var r = (JsonObject)n!;
-            var region = new Region((string)r["id"]!, (int)r["width"]!, (int)r["height"]!);
+            var region = new Region((string)r["id"]!, (int)r["width"]!, (int)r["height"]!)
+            {
+                // 이 필드가 생기기 전의 저장본에는 없다 — 없으면 빈 문자열이다.
+                Description = (string?)r["description"] ?? "",
+            };
             region.ImportCollision(Convert.FromBase64String((string)r["collision"]!));
             world.Regions.Add(region.RegionId, region);
         }

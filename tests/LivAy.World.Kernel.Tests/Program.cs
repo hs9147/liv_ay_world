@@ -1540,6 +1540,14 @@ public static class Program
             ("spatialMode 생략",
              "{\"worldId\":\"w\",\"seed\":1,\"regions\":[{\"id\":\"r\",\"width\":4,\"height\":4," +
              "\"blocked\":[[0,0],[3,3]]}]}", 1UL),
+            // 서술은 StateHash에 들어가지 않으므로 아래 해시 대조가 잡아 주지 않는다.
+            // 한국어를 쓰는 것도 일부러다 — 두 파서는 라이브러리가 달라(System.Text.Json
+            // vs Newtonsoft) 비ASCII 처리가 갈릴 수 있는데, 해시가 침묵하는 필드에서
+            // 갈리면 아무도 모른다.
+            ("region 서술 — 해시에 없는 필드",
+             "{\"worldId\":\"w\",\"seed\":7,\"regions\":[" +
+             "{\"id\":\"hall\",\"description\":\"왕궁의 알현실\",\"width\":8,\"height\":8}," +
+             "{\"id\":\"cottage\",\"width\":4,\"height\":4}]}", 7UL),
             ("globals·다중 region",
              "{\"worldId\":\"w\",\"seed\":9,\"spatialMode\":\"grid2d\"," +
              "\"regions\":[{\"id\":\"b\",\"width\":4,\"height\":4},{\"id\":\"a\",\"width\":6,\"height\":6}]," +
@@ -1571,7 +1579,14 @@ public static class Program
                 Eq(h.Tags?.Count, u.Tags?.Count, $"[{name}] entities[{i}].tags");
             }
 
-            // 최종 판정은 State Hash — 어떤 필드가 어긋나든 여기서 드러난다
+            // 서술은 **해시에 들어가지 않는다**(저작 시점 라벨 — Region.Description 참고).
+            // 그래서 아래 해시 대조가 이 필드를 봐 주지 않는다 — 여기서 직접 본다.
+            for (int i = 0; i < headless.Regions.Count; i++)
+                Eq(headless.Regions[i].Description, unity.Regions[i].Description,
+                    $"[{name}] regions[{i}].description");
+
+            // 나머지 필드의 최종 판정은 State Hash다. **해시에 기여하는 것만** 여기서
+            // 드러난다 — 새 필드를 해시 밖에 두면 위처럼 따로 대조해야 한다.
             Eq(headless.Build().World.ComputeStateHash(),
                unity.Build().World.ComputeStateHash(),
                $"[{name}] state hash");
@@ -3193,6 +3208,16 @@ public static class Program
             .Store<LivAy.World.Plugin.StoryAdapter.Thinking>().Get(el);
         Eq(3, staged.LimitTicks, "클론이 상한을 옮긴다");
         Eq(0, staged.ElapsedTicks, "클론이 경과를 옮긴다");
+
+        // **해시 밖에 둔 필드는 여기서 봐야 한다.** D-05의 클론 정합성 검사는 해시
+        // 동등성으로 판정하므로 Region.Description처럼 일부러 해시에서 뺀 값은 Clone이
+        // 통째로 흘려도 통과한다 — 그러면 분기한 세계에서만 지역 이름이 사라지고,
+        // 좌표 축(LLM)이 그 세계에서만 짐작으로 배치하게 된다.
+        Eq(rt.World.Regions["audience_hall"].Description,
+            cloneTx.Tx!.Staging.World.Regions["audience_hall"].Description,
+            "클론이 지역 서술을 옮긴다 — 해시에 없으므로 D-05가 잡아 주지 않는다");
+        True(rt.World.Regions["audience_hall"].Description.Length > 0,
+            "그 서술이 실제로 비어 있지 않다 — 둘 다 비면 위 대조가 공허하다");
         host.Rollback(cloneTx.Tx!);
         host.EnterPlayMode();
 
@@ -3386,6 +3411,14 @@ public static class Program
         Eq(100, el.Relations["char_father"].Affection, "관계는 상대별로 갈린 채 왕복한다");
         Eq(4, restored.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>()
             .Ordered().First().Value.ElapsedTicks, "생각의 경과도 왕복한다");
+
+        // 지역 서술은 **해시 밖**이라 위 해시 대조가 봐 주지 않는다 — 따로 본다.
+        // 여기가 새면 저장을 한 번 지날 때마다 지역 이름이 사라지고, 좌표 축(LLM)이
+        // 부활한 세계에서만 id의 철자로 짐작하게 된다.
+        string hallDescription = withPlugin.World.Regions["audience_hall"].Description;
+        True(hallDescription.Length > 0, "원본 서술이 비어 있지 않다 — 아니면 아래가 공허하다");
+        Eq(hallDescription, restored.Regions["audience_hall"].Description,
+            "지역 서술이 스냅샷을 왕복한다");
 
         // ── 전체 왕복: 스냅샷 + Command Log. 성공 기준 6이 Plugin 세계에서 성립하는가 ──
         string full = Path.Combine(Path.GetTempPath(), "livay_replay_full");
@@ -3787,6 +3820,38 @@ public static class Program
         True(!oob.Ok, "범위 밖은 거절된다");
         True(oob.Error!.Contains("범위 밖"), $"이유가 분명하다: {oob.Error}");
 
+        // LLM에 지도가 실제로 실려 가는가. **서술이 없으면 LLM은 id의 철자로 짐작할
+        // 수밖에 없다** — 튜토리얼이 도는 것은 id가 우연히 영단어라서이고, backend가
+        // 보내는 장소는 자연어(current_site.region/place)라 그 짐작이 곧 깨진다.
+        var storyWorld = WorldSpecLoader.Load(Path.Combine(FindRepoRoot(),
+            "tests/LivAy.World.Fixtures/story/h-830512.world.json")).World;
+        var capture = new CapturingLlmClient(new System.Text.Json.Nodes.JsonObject
+        {
+            ["regionId"] = "audience_hall",
+            ["placements"] = new System.Text.Json.Nodes.JsonArray
+            {
+                new System.Text.Json.Nodes.JsonObject
+                    { ["characterId"] = "c_ada", ["x"] = 2, ["y"] = 2 },
+            },
+        });
+        var seen = LivAy.World.View.Headless.Authoring.SceneGenerator.Generate(
+            storyWorld,
+            new LivAy.World.View.Headless.Authoring.SceneGenerator.SceneIntent
+            {
+                SceneId = "gen-2", Goal = "알현실에서 왕을 만난다",
+                Cast =
+                {
+                    new LivAy.World.View.Headless.Authoring.SceneGenerator.CastIntent
+                        { CharacterId = "c_ada", TemplateId = "npc.villager" },
+                },
+            },
+            capture);
+        True(seen.Ok, $"생성: {seen.Error}");
+        var sentRegions = capture.Last!.Context["regions"]!.AsArray();
+        var hall = sentRegions.First(n => (string?)n!["regionId"] == "audience_hall")!;
+        True(((string?)hall["description"] ?? "").Contains("알현실"),
+            $"지역 서술이 LLM에 실려 간다: '{(string?)hall["description"]}'");
+
         // 빙의한 인격에 좌표를 주면 거절 — 몸 없는 인격이 칸을 차지한다
         var possessed = Generate(world, intent, Placement(("c_ada", 2, 2), ("c_ghost", 3, 3)));
         True(!possessed.Ok, "빙의 인격의 좌표는 거절된다");
@@ -3868,6 +3933,30 @@ public static class Program
         True(!unknown.Ok && unknown.Error!.Contains("알 수 없는"),
             $"모르는 필드는 거절된다: {unknown.Error}");
         intent.Story = null;
+    }
+
+    /// <summary>
+    /// 요청을 붙잡아 두는 LLM. <b>프롬프트에 무엇이 실려 가는지</b>를 보기 위한 것이다 —
+    /// 모의 응답만 돌려주는 클라이언트로는 컨텍스트가 비어 있어도 테스트가 통과한다.
+    /// </summary>
+    private sealed class CapturingLlmClient : LivAy.World.View.Headless.Agent.ILlmClient
+    {
+        private readonly System.Text.Json.Nodes.JsonObject _response;
+
+        public CapturingLlmClient(System.Text.Json.Nodes.JsonObject response) =>
+            _response = response;
+
+        public LivAy.World.View.Headless.Agent.LlmRequest? Last { get; private set; }
+
+        public LivAy.World.View.Headless.Agent.LlmResult Complete(
+            LivAy.World.View.Headless.Agent.LlmRequest request)
+        {
+            Last = request;
+            return new LivAy.World.View.Headless.Agent.LlmResult
+            {
+                Json = (System.Text.Json.Nodes.JsonObject)_response.DeepClone(),
+            };
+        }
     }
 
     private static System.Text.Json.Nodes.JsonObject Placement(

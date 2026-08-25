@@ -77,7 +77,10 @@ namespace LivAy.World.Kernel.WorldModel
 
             foreach (var kv in Regions)
             {
-                var region = new Region(kv.Value.RegionId, kv.Value.Width, kv.Value.Height);
+                var region = new Region(kv.Value.RegionId, kv.Value.Width, kv.Value.Height)
+                {
+                    Description = kv.Value.Description,
+                };
                 region.ImportCollision(kv.Value.ExportCollision());
                 clone.Regions.Add(kv.Key, region);
             }

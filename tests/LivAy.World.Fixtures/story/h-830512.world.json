@@ -7,6 +7,7 @@
   "regions": [
     {
       "id": "cottage",
+      "description": "엘과 로이가 부모와 살던 변두리의 오두막. 흙바닥과 낮은 천장, 문 하나.",
       "width": 12,
       "height": 10,
       "blocked": [
@@ -67,6 +68,7 @@
     },
     {
       "id": "yard",
+      "description": "오두막 앞마당. 십자군이 말을 세우고 아버지를 끌고 나간 곳.",
       "width": 12,
       "height": 6,
       "adjacentRegions": [
@@ -76,6 +78,7 @@
     },
     {
       "id": "audience_hall",
+      "description": "왕궁의 알현실. 옥좌가 안쪽 끝에 있고 기둥이 양옆으로 늘어서 있다.",
       "width": 16,
       "height": 12,
       "adjacentRegions": [
@@ -84,6 +87,7 @@
     },
     {
       "id": "mansion",
+      "description": "폰티우스의 저택. 손님을 들이는 넓은 홀과 안뜰.",
       "width": 16,
       "height": 12,
       "adjacentRegions": [
@@ -94,6 +98,7 @@
     },
     {
       "id": "mother_room",
+      "description": "어머니가 갇혀 지내던 저택 안쪽의 방. 창이 하나뿐이다.",
       "width": 8,
       "height": 8,
       "adjacentRegions": [
@@ -102,6 +107,7 @@
     },
     {
       "id": "heaven",
+      "description": "천상. 죽은 자가 닿는 곳이며 지상의 격자와 이어지지 않는다.",
       "width": 8,
       "height": 8
     }

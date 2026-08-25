@@ -57,7 +57,10 @@ namespace LivAy.World.Kernel.WorldModel
                 if (runtime.World.Regions.ContainsKey(spec.Id))
                     throw new ArgumentException($"'{WorldId}': region id 중복 — '{spec.Id}'");
 
-                var region = new Region(spec.Id, spec.Width, spec.Height);
+                var region = new Region(spec.Id, spec.Width, spec.Height)
+                {
+                    Description = spec.Description,
+                };
                 foreach (var p in spec.Blocked)
                 {
                     if (!region.InBounds(p))
@@ -132,6 +135,8 @@ namespace LivAy.World.Kernel.WorldModel
     public sealed class RegionSpec
     {
         public string Id = "";
+        /// <summary>사람이 읽는 이름·서술. <see cref="Region.Description"/> 참고.</summary>
+        public string Description = "";
         public int Width;
         public int Height;
         public List<GridPos> Blocked = new List<GridPos>();

@@ -5,11 +5,21 @@
   "description": "월드 원본 데이터 (기획서 §2.1: 데이터가 원본, 렌더러는 표현). 3D 확장 필드(spatialMode, z)는 예약만 하고 2D 구현에 부담을 주지 않는다 (Phase 0 완료 조건).",
   "type": "object",
   "properties": {
-    "schema": { "const": "world-spec" },
-    "version": { "$ref": "common.schema.json#/definitions/semver" },
-    "worldId": { "type": "string", "minLength": 1 },
+    "schema": {
+      "const": "world-spec"
+    },
+    "version": {
+      "$ref": "common.schema.json#/definitions/semver"
+    },
+    "worldId": {
+      "type": "string",
+      "minLength": 1
+    },
     "seed": {
-      "type": ["integer", "string"],
+      "type": [
+        "integer",
+        "string"
+      ],
       "description": "월드 시드 (ulong). JSON 정밀도 문제 시 문자열 허용"
     },
     "spatialMode": {
@@ -19,31 +29,48 @@
     "regions": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/definitions/regionSpec" }
+      "items": {
+        "$ref": "#/definitions/regionSpec"
+      }
     },
     "globals": {
       "type": "object",
-      "additionalProperties": { "type": "string" },
+      "additionalProperties": {
+        "type": "string"
+      },
       "description": "전역 변수 초기값. story.* 네임스페이스 포함"
     },
     "entities": {
       "type": "array",
       "description": "월드 초기 Entity. 선언 순서대로 생성되므로 EntityId가 결정적이다. 저작 데이터이므로 Event를 발행하지 않는다 — Region과 같은 초기 상태다.",
-      "items": { "$ref": "#/definitions/entitySpec" }
+      "items": {
+        "$ref": "#/definitions/entitySpec"
+      }
     }
   },
-  "required": ["worldId", "seed", "regions"],
+  "required": [
+    "worldId",
+    "seed",
+    "regions"
+  ],
   "additionalProperties": false,
   "definitions": {
     "entitySpec": {
       "type": "object",
       "description": "저작 시점의 Entity. Component의 런타임 전용 필드(Movement.accum·hasTarget 등)는 담지 않는다 — 초기값은 커널이 부여한다. 필드명은 대응 Component 스키마와 같게 쓴다.",
       "properties": {
-        "regionId": { "type": "string", "minLength": 1 },
-        "pos": { "$ref": "common.schema.json#/definitions/gridPos" },
+        "regionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pos": {
+          "$ref": "common.schema.json#/definitions/gridPos"
+        },
         "tags": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Tags Component (Tags.schema.json의 values)"
         },
         "asset": {
@@ -61,36 +88,66 @@
           "description": "Lifetime Component (Lifetime.schema.json의 remaining, Tick). 생략하면 Lifetime을 붙이지 않는다"
         }
       },
-      "required": ["regionId", "pos"],
+      "required": [
+        "regionId",
+        "pos"
+      ],
       "additionalProperties": false
     },
     "regionSpec": {
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "width": { "type": "integer", "minimum": 1, "maximum": 4096 },
-        "height": { "type": "integer", "minimum": 1, "maximum": 4096 },
-        "spatialMode": { "$ref": "common.schema.json#/definitions/spatialMode" },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "description": "사람이 읽는 이름·서술. backend는 장소를 자연어로 말하므로(current_site.region/place, location_keyword) regionId로 옮기려면 세계 쪽에도 읽을 이름이 있어야 한다. StateHash에는 들어가지 않는다 — 저작 시점 라벨이라 고쳐도 세계의 물리는 안 바뀌고, 넣으면 오타 수정 한 번에 리플레이가 깨진다."
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "spatialMode": {
+          "$ref": "common.schema.json#/definitions/spatialMode"
+        },
         "blocked": {
           "type": "array",
           "description": "Collision 레이어 차단 셀 [x,y] 목록 (전체 7레이어는 후속 확장)",
           "items": {
             "type": "array",
-            "items": { "type": "integer" },
+            "items": {
+              "type": "integer"
+            },
             "minItems": 2,
             "maxItems": 2
           }
         },
         "spawnPoints": {
           "type": "array",
-          "items": { "$ref": "common.schema.json#/definitions/gridPos" }
+          "items": {
+            "$ref": "common.schema.json#/definitions/gridPos"
+          }
         },
         "adjacentRegions": {
           "type": "array",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         }
       },
-      "required": ["id", "width", "height"],
+      "required": [
+        "id",
+        "width",
+        "height"
+      ],
       "additionalProperties": false
     }
   }
