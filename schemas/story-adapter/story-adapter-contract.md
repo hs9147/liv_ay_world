@@ -16,7 +16,21 @@
 
 ## 산출물 2: NarrativeState Component
 
-[narrative-state.schema.json](narrative-state.schema.json) — 감정(희/노/애/락 = joy/anger/sorrow/pleasure, 0~100), 관계(호의/악의, 상대 characterId 키). Story Manager 상태 모델(story-manager-spec §1.5)의 World 측 사본이며, 원본 소유권은 backend에 있다.
+[narrative-state.schema.json](narrative-state.schema.json) — 감정(희/노/애/락 = `joy`/`anger`/`sadness`/`pleasure`, 0~100), 관계(`relations`: 상대 characterId → 호의/악의/신뢰/두려움 = `affection`/`hostility`/`trust`/`fear`, 0~100). Story Manager 상태 모델(story-manager-spec §1.5)의 World 측 사본이며, 원본 소유권은 backend에 있다.
+
+**어휘는 backend를 따른다 (2026-08-25).** `sadness`는 `story_manager._EMO_EN_KO`, 관계 4축은 `content.CharacterRelationship`에서 왔다. world가 이름을 따로 지으면 어댑터마다 매핑표를 다시 쓰게 된다. 관계를 축별 맵 둘이 아니라 **상대별 레코드 하나**로 두는 이유는 축이 늘어서가 아니다 — 축마다 맵을 두면 "호의만 있고 신뢰는 없는 상대"가 표현 가능한데 backend `init_char_states`는 그런 값을 낼 수 없다. 낼 수 없는 상태를 담을 수 있는 자료구조는 언젠가 그 상태로 채워진다.
+
+## 산출물 2-b: Thinking Component (2026-08-25)
+
+[thinking.schema.json](thinking.schema.json) — 이 인물이 지금 숙고 중이라는 사실. backend의 AI 호출이 도는 동안 붙어 있고, **AI 호출 대기시간이 곧 인물의 생각 시간이다.**
+
+지연이 세계에 들어오는 단위는 초가 아니라 **Tick**이다. 커널에는 실시간이 없고, 앱 셸이 호출 시작에 `story.begin_thinking`, 응답 도착에 `story.end_thinking`을 발행하면 그 사이 Tick 수가 생각의 길이가 된다. `CommandEnvelope.Tick`이 로그에 남으므로 Replay가 같은 길이의 생각을 재현한다.
+
+- `elapsedTicks`는 **경과**다(위로 센다). 아래로 세면 상한을 따로 들어야 경과를 알 수 있는데, 보고 싶은 것은 경과다.
+- `limitTicks`는 **안전망이지 예정된 끝이 아니다.** 둘의 비를 진행률로 그리면 타임아웃에 가까워진 것이 "거의 다 생각했다"로 보인다. 진행률은 끝을 아는 것(`Interactable` 쿨다운, `Movement` 목표)만 갖는다.
+- 상한을 넘으면 생각이 **끝난다**. 실패였는지 완료였는지 World는 말하지 않는다 — `exits`와 같은 규칙이다.
+- 생각하는 동안에도 세계는 돈다(Tick 정지 없음). 다인 세계에서 한 사람 때문에 세계가 서면 안 된다(R-13).
+- 중복 `begin`은 거절(`STORY_ALREADY_THINKING`), 늦게 온 `end`는 통과(상한이 먼저 끝낸 뒤 응답이 온 정상적인 경합).
 
 ## 산출물 3: 장면 → Command 변환 규칙
 
@@ -28,10 +42,13 @@
 | `flags[]` | `story.set_flag` → `Globals["story.flag.{flagId}"]` | "true"/"false" |
 | `charLinks[]` (temp→real 병합) | `story.merge_character` → 매핑 이전 또는 임시 엔티티 제거 | **cast 배치보다 먼저** 적용한다 |
 | `exits[]` (인물 퇴장) | `story.exit_scene` → 엔티티 제거 + 매핑 해제 + `ENTITY_DESTROYED` | **가장 마지막**에 적용한다 — 떠나는 인물도 이 장면의 `stateDeltas`를 먼저 받아야 마지막 감정이 기록된다 |
-| 선택지 제시 | 변환 없음 | UI 소관 (앱 셸) |
+| 선택지 제시 | 변환 없음 | UI 소관 (앱 셸). **선택 스키마는 world에 오지 않는다** — backend가 소비하고 World에 오는 것은 선택의 *결과*(`stateDeltas`·`progress`)다 |
+| AI 호출 대기 | `story.begin_thinking` / `story.end_thinking` → `Thinking` | ScenePayload가 아니라 **앱 셸이 호출 전후로** 발행한다 (산출물 2-b) |
 | 유저 선택 결과 | 소규모: Command 열 / 공간 변경 수반: WorldTask 승격 | 승격 기준: Region·Tile 변경 또는 Entity 5개 초과 생성 |
 
-`story.*` Command 6종은 StoryAdapter Plugin이 등록한다 (Manifest의 commands, `story.` 프리픽스 강제).
+`story.*` Command 8종은 StoryAdapter Plugin이 등록한다 (Manifest의 commands, `story.` 프리픽스 강제) — 위 6종 + `story.begin_thinking` · `story.end_thinking`.
+
+**Plugin이 정의한 Component·Command payload는 스스로 저장된다** (2026-08-25). 코덱은 View에 있고 View는 성공 기준 5 때문에 Plugin을 참조할 수 없어, `Kernel.Persistence.IPortable`(평탄 문자열 필드)을 구현하고 `CommandDescriptor.PayloadType`으로 복원용 타입을 선언한다. 이것이 열리기 전까지 Plugin 있는 세계는 저장 자체가 되지 않았고, 따라서 **성공 기준 6이 Plugin 세계에서 검증된 적이 없었다.**
 
 ### Edit 모드 중에는 장면을 적용하지 않는다 (2026-08-10 확정)
 

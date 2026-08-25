@@ -341,16 +341,44 @@ public static class Program
             True(File.Exists(Path.Combine(schemas, "commands", $"{type}.schema.json")),
                 $"missing command schema: {type}");
 
-        // 3. 오류 코드: ErrorCodes 상수 전부가 error-codes.json에 존재
+        // 3. 오류 코드: 상수 전부가 error-codes.json에 존재.
+        //    **Plugin의 오류 코드도 본다** — Core의 ErrorCodes만 보던 탓에 StoryErrors·
+        //    InteractionErrors는 계약에 없어도 아무도 몰랐다. 사용자에게 나가는 코드라는
+        //    점에서 Core 것과 다를 이유가 없다.
         var codesJson = System.Text.Json.Nodes.JsonNode.Parse(
             File.ReadAllBytes(Path.Combine(schemas, "error-codes.json")))!;
         var declared = ((System.Text.Json.Nodes.JsonArray)codesJson["codes"]!)
             .Select(n => (string)n!["code"]!).ToHashSet();
-        var constants = typeof(ErrorCodes).GetFields()
-            .Where(f => f.IsLiteral)
-            .Select(f => (string)f.GetRawConstantValue()!).ToHashSet();
+        var constants = new HashSet<string>();
+        foreach (var owner in new[]
+        {
+            typeof(ErrorCodes),
+            typeof(LivAy.World.Plugin.StoryAdapter.StoryErrors),
+            typeof(LivAy.World.Plugin.Interaction.InteractionErrors),
+        })
+            foreach (var f in owner.GetFields().Where(f => f.IsLiteral))
+                constants.Add((string)f.GetRawConstantValue()!);
         True(constants.IsSubsetOf(declared),
             $"undeclared error codes: [{string.Join(",", constants.Except(declared))}]");
+
+        // 3-a. Plugin Component도 계약 파일을 가져야 한다. 게이트 1은 **core 월드**를
+        //      훑으므로 Plugin이 등록한 Component는 보이지 않았다 — schemas/story-adapter/
+        //      아래 "Plugin Component" 제목을 단 파일 집합과 실제 등록분을 대조한다.
+        var pluginWorld = KernelBootstrap.Create(new WorldMeta { WorldId = "gate", Seed = 0 });
+        pluginWorld.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+        var pluginComponents = pluginWorld.World.Components.Ordered()
+            .Select(st => st.SchemaName).Except(registered).ToHashSet();
+        var componentSchemaFiles = new HashSet<string>();
+        foreach (var f in Directory.GetFiles(Path.Combine(schemas, "story-adapter"), "*.schema.json"))
+        {
+            var title = (string?)System.Text.Json.Nodes.JsonNode.Parse(
+                File.ReadAllBytes(f))!["title"] ?? "";
+            if (title.Contains("Plugin Component"))
+                componentSchemaFiles.Add(title.Split(' ')[0]);
+        }
+        True(pluginComponents.SetEquals(componentSchemaFiles),
+            $"plugin component schema mismatch — 코드에만[{string.Join(",", pluginComponents.Except(componentSchemaFiles))}] " +
+            $"파일에만[{string.Join(",", componentSchemaFiles.Except(pluginComponents))}]");
 
         // 4. MCP Tool: 14개, 이름 일치 (기획서 §8.2)
         var expectedTools = new[]
@@ -1797,31 +1825,101 @@ public static class Program
         Eq(1, host.Live.Plugins.Loaded.Count, "승격 후 manifest 유지");
     }
 
-    /// <summary>D-08: plugin.json이 정본, 코드 Manifest가 이를 따른다.</summary>
+    /// <summary>
+    /// 등록 호출을 받아 적는 <see cref="IPluginRegistrar"/>. Plugin이 <b>실제로 무엇을
+    /// 등록하는지</b>를 커널을 고치지 않고 관측한다 — <c>CommandRegistry</c>·
+    /// <c>Simulator</c>에는 열거 API가 없고, 게이트 하나 때문에 커널 표면을 넓히지 않는다.
+    /// </summary>
+    private sealed class RecordingRegistrar : LivAy.World.Kernel.Plugins.IPluginRegistrar
+    {
+        private readonly LivAy.World.Kernel.WorldModel.WorldState _world =
+            KernelBootstrap.CreateCoreWorld(new WorldMeta { WorldId = "gate", Seed = 1 });
+
+        public RecordingRegistrar(string pluginId) => PluginId = pluginId;
+
+        public string PluginId { get; }
+        public List<string> Components { get; } = new();
+        public List<string> Systems { get; } = new();
+        public List<string> Commands { get; } = new();
+
+        public void AddComponent<T>() where T : class, IComponent =>
+            Components.Add(((ComponentSchemaAttribute)Attribute.GetCustomAttribute(
+                typeof(T), typeof(ComponentSchemaAttribute))!).Name);
+
+        public void AddSystem(LivAy.World.Kernel.Simulation.ISystem system) =>
+            Systems.Add(system.Id);
+
+        public void AddCommand(CommandDescriptor descriptor) => Commands.Add(descriptor.Type);
+
+        public void AddValidator(LivAy.World.Kernel.Validation.IValidator validator) { }
+
+        public LivAy.World.Kernel.Rng.RngStream GetRngStream() =>
+            _world.Rng.GetStream($"plugin.{PluginId}");
+
+        public LivAy.World.Kernel.Plugins.IPluginState State =>
+            throw new NotSupportedException("게이트는 상태를 쓰지 않는다");
+    }
+
+    /// <summary>
+    /// D-08: plugin.json이 정본, 코드가 이를 따른다.
+    ///
+    /// <b>전에는 Interaction 하나만, 그것도 id·version·modes·permissions만 봤다.</b>
+    /// 정작 자주 바뀌는 것은 commands·components·systems·events 목록인데 아무도 보지
+    /// 않아서, Plugin에 무엇을 더해도 정본이 조용히 뒤처졌다.
+    /// </summary>
     private static void PluginManifestMatchesJson()
     {
-        string path = Path.Combine(FindRepoRoot(),
-            "plugins/LivAy.World.Plugin.Interaction/plugin.json");
-        var json = (System.Text.Json.Nodes.JsonObject)
-            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path))!;
-        var code = new LivAy.World.Plugin.Interaction.InteractionPlugin().Manifest;
+        foreach (var (dir, plugin) in new (string, LivAy.World.Kernel.Plugins.IWorldPlugin)[]
+        {
+            ("plugins/LivAy.World.Plugin.Interaction",
+                new LivAy.World.Plugin.Interaction.InteractionPlugin()),
+            ("plugins/LivAy.World.Plugin.StoryAdapter",
+                new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin()),
+        })
+        {
+            var json = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+                File.ReadAllBytes(Path.Combine(FindRepoRoot(), dir, "plugin.json")))!;
+            var code = plugin.Manifest;
+            string who = code.Id;
 
-        Eq((string)json["id"]!, code.Id, "id");
-        Eq((string)json["version"]!, code.Version, "version");
-        Eq((string)json["runtimeVersion"]!, code.RuntimeVersion, "runtimeVersion");
+            Eq((string)json["id"]!, code.Id, "id");
+            Eq((string)json["version"]!, code.Version, $"{who}: version");
+            Eq((string)json["runtimeVersion"]!, code.RuntimeVersion, $"{who}: runtimeVersion");
 
-        var jsonModes = ((System.Text.Json.Nodes.JsonArray)json["supportedSpatialModes"]!)
-            .Select(n => (string)n!).ToHashSet();
-        var codeModes = code.SupportedSpatialModes
-            .Select(m => m.ToString().ToLowerInvariant()).ToHashSet();
-        True(jsonModes.SetEquals(codeModes),
-            $"spatialModes: json[{string.Join(",", jsonModes)}] vs code[{string.Join(",", codeModes)}]");
+            HashSet<string> Arr(string key) =>
+                ((System.Text.Json.Nodes.JsonArray)json[key]!).Select(n => (string)n!).ToHashSet();
 
-        var jsonPerms = ((System.Text.Json.Nodes.JsonArray)json["permissions"]!)
-            .Select(n => ((string)n!).Replace(".", "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var codePerms = code.Permissions.Select(p => p.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        True(jsonPerms.SetEquals(codePerms),
-            $"permissions: json[{string.Join(",", jsonPerms)}] vs code[{string.Join(",", codePerms)}]");
+            var jsonModes = Arr("supportedSpatialModes");
+            var codeModes = code.SupportedSpatialModes
+                .Select(m => m.ToString().ToLowerInvariant()).ToHashSet();
+            True(jsonModes.SetEquals(codeModes),
+                $"{who}: spatialModes json[{string.Join(",", jsonModes)}] vs code[{string.Join(",", codeModes)}]");
+
+            var jsonPerms = Arr("permissions")
+                .Select(v => v.Replace(".", "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var codePerms = code.Permissions.Select(p => p.ToString())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            True(jsonPerms.SetEquals(codePerms),
+                $"{who}: permissions json[{string.Join(",", jsonPerms)}] vs code[{string.Join(",", codePerms)}]");
+
+            // 여기부터가 새로 보는 것 — 실제 등록 호출과 대조한다
+            var recorded = new RecordingRegistrar(code.Id);
+            plugin.Register(recorded);
+
+            foreach (var (key, actual, label) in new (string, List<string>, string)[]
+            {
+                ("components", recorded.Components, "Component"),
+                ("systems", recorded.Systems, "System"),
+                ("commands", recorded.Commands, "Command"),
+            })
+            {
+                var declared = Arr(key);
+                var registered = actual.ToHashSet();
+                True(declared.SetEquals(registered),
+                    $"{who}: {label} — json에만[{string.Join(",", declared.Except(registered))}] " +
+                    $"코드에만[{string.Join(",", registered.Except(declared))}]");
+            }
+        }
     }
 
     // ── Save / Replay (설계서 §6.2, 성공 기준 6) ──
