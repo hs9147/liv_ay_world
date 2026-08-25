@@ -2,13 +2,49 @@
   "sceneId": "H-830512_s06_possession",
   "regionId": "cottage",
   "cast": [
-    { "characterId": "char_el",   "templateId": "character.el",   "spawn": { "x": 5, "y": 1 } },
-    { "characterId": "char_yuna", "templateId": "character.yuna", "hostCharacterId": "char_el" }
+    {
+      "characterId": "char_el",
+      "templateId": "character.el",
+      "spawn": {
+        "x": 5,
+        "y": 1
+      }
+    },
+    {
+      "characterId": "char_yuna",
+      "templateId": "character.yuna",
+      "hostCharacterId": "char_el"
+    }
   ],
   "stateDeltas": [
-    { "characterId": "char_el",   "emotions": { "joy": 0, "anger": 10, "sorrow": 100, "pleasure": 0 } },
-    { "characterId": "char_yuna", "emotions": { "joy": 20, "anger": 70, "sorrow": 30, "pleasure": 10 },
-      "affinity": { "char_el": 85 } }
+    {
+      "characterId": "char_el",
+      "emotions": {
+        "joy": 0,
+        "anger": 10,
+        "sadness": 100,
+        "pleasure": 0
+      }
+    },
+    {
+      "characterId": "char_yuna",
+      "emotions": {
+        "joy": 20,
+        "anger": 70,
+        "sadness": 30,
+        "pleasure": 10
+      },
+      "relations": {
+        "char_el": {
+          "affection": 85
+        }
+      }
+    }
   ],
-  "flags": [{ "flagId": "yuna_possessed_el", "value": true }]
+  "flags": [
+    {
+      "flagId": "yuna_possessed_el",
+      "value": true
+    }
+  ]
 }

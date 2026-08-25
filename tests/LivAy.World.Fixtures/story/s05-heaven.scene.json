@@ -2,10 +2,30 @@
   "sceneId": "H-830512_s05_heaven",
   "regionId": "heaven",
   "cast": [
-    { "characterId": "char_father", "templateId": "character.stephen", "spawn": { "x": 4, "y": 4 } }
+    {
+      "characterId": "char_father",
+      "templateId": "character.stephen",
+      "spawn": {
+        "x": 4,
+        "y": 4
+      }
+    }
   ],
   "stateDeltas": [
-    { "characterId": "char_father", "emotions": { "joy": 80, "anger": 0, "sorrow": 40, "pleasure": 60 } }
+    {
+      "characterId": "char_father",
+      "emotions": {
+        "joy": 80,
+        "anger": 0,
+        "sadness": 40,
+        "pleasure": 60
+      }
+    }
   ],
-  "flags": [{ "flagId": "stephen_in_heaven", "value": true }]
+  "flags": [
+    {
+      "flagId": "stephen_in_heaven",
+      "value": true
+    }
+  ]
 }

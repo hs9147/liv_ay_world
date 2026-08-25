@@ -2054,12 +2054,13 @@ public static class Program
         }
 
         var el = Of("char_el");
-        Eq(95, el.Sorrow, "엘의 슬픔");
+        Eq(95, el.Sadness, "엘의 슬픔");
         Eq(60, el.Anger, "엘의 분노");
-        Eq(80, el.Hostility["char_captain"], "엘의 우두머리에 대한 악의");
-        Eq(100, el.Affinity["char_father"], "엘의 아버지에 대한 호의");
-        Eq(95, Of("char_roy").Hostility["char_captain"], "로이의 악의가 더 크다");
-        Eq(100, Of("char_mother").Sorrow, "어머니의 슬픔은 최대");
+        Eq(80, el.Relations["char_captain"].Hostility, "엘의 우두머리에 대한 악의");
+        Eq(0, el.Relations["char_captain"].Affection, "악의만 온 상대의 호의는 0에서 시작한다");
+        Eq(100, el.Relations["char_father"].Affection, "엘의 아버지에 대한 호의");
+        Eq(95, Of("char_roy").Relations["char_captain"].Hostility, "로이의 악의가 더 크다");
+        Eq(100, Of("char_mother").Sadness, "어머니의 슬픔은 최대");
 
         Eq("true", rt.World.Globals["story.flag.name_revealed"], "이름이 알려졌다");
         Eq("1", rt.World.Globals["story.progress.name_revealed"], "사건 진행도");
@@ -2162,7 +2163,7 @@ public static class Program
         Eq("heaven", RegionOf("char_father"), "스티브가 헤븐에 있다");
         var father = (LivAy.World.Plugin.StoryAdapter.NarrativeState)FindNarrative(rt, "char_father");
         Eq(80, father.Joy, "backend가 다시 실어 보낸 값은 반영된다");
-        Eq(0, father.Affinity.Count,
+        Eq(0, father.Relations.Count,
             "이전 관계는 남아 있지 않다 — 퇴장은 곧 망각이다 (G-6)");
 
         // 최종 배치 — 9인이 4개 지역에 흩어져 있다.
@@ -2313,9 +2314,9 @@ public static class Program
         True(!el.Equals(yuna), "두 인격은 서로 다른 엔티티다 — 각자 감정을 갖는다");
 
         var narratives = rt.World.Components.Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>();
-        Eq(100, narratives.Get(el).Sorrow, "엘의 슬픔");
+        Eq(100, narratives.Get(el).Sadness, "엘의 슬픔");
         Eq(70, narratives.Get(yuna).Anger, "윤아의 분노는 따로 관리된다");
-        Eq(85, narratives.Get(yuna).Affinity["char_el"], "윤아가 엘에게 갖는 마음");
+        Eq(85, narratives.Get(yuna).Relations["char_el"].Affection, "윤아가 엘에게 갖는 마음");
 
         // 몸은 하나다 — 빙의한 인격에는 GridPosition이 없다
         var positions = rt.World.Components.Store<GridPosition>();
@@ -2473,13 +2474,18 @@ public static class Program
             {
                 delta.Joy = (int?)em["joy"];
                 delta.Anger = (int?)em["anger"];
-                delta.Sorrow = (int?)em["sorrow"];
+                delta.Sadness = (int?)em["sadness"];
                 delta.Pleasure = (int?)em["pleasure"];
             }
-            if (d["affinity"] is System.Text.Json.Nodes.JsonObject af)
-                foreach (var kv in af) delta.Affinity[kv.Key] = (int)kv.Value!;
-            if (d["hostility"] is System.Text.Json.Nodes.JsonObject ho)
-                foreach (var kv in ho) delta.Hostility[kv.Key] = (int)kv.Value!;
+            if (d["relations"] is System.Text.Json.Nodes.JsonObject rels)
+                foreach (var kv in rels)
+                    delta.Relations[kv.Key] = new LivAy.World.Plugin.StoryAdapter.RelationDelta
+                    {
+                        Affection = (int?)kv.Value!["affection"],
+                        Hostility = (int?)kv.Value!["hostility"],
+                        Trust = (int?)kv.Value!["trust"],
+                        Fear = (int?)kv.Value!["fear"],
+                    };
             payload.StateDeltas.Add(delta);
         }
 
@@ -2533,8 +2539,9 @@ public static class Program
             {""characterId"":""char_g"",""templateId"":""npc.g"",""hostCharacterId"":""char_a""}
           ],
           ""stateDeltas"": [{""characterId"":""char_a"",
-            ""emotions"":{""joy"":10,""anger"":20,""sorrow"":30,""pleasure"":40},
-            ""affinity"":{""char_g"":55},""hostility"":{""char_z"":66}}],
+            ""emotions"":{""joy"":10,""anger"":20,""sadness"":30,""pleasure"":40},
+            ""relations"":{""char_g"":{""affection"":55,""trust"":44},
+                           ""char_z"":{""hostility"":66,""fear"":77}}}],
           ""progress"": [{""eventId"":""ev_1"",""value"":2}],
           ""flags"": [{""flagId"":""fl_1"",""value"":true}],
           ""exits"": [""char_z""]
@@ -3549,9 +3556,11 @@ public static class Program
         {
             sb.Append("delta ").Append(d.CharacterId)
               .Append(" j=").Append(d.Joy).Append(" a=").Append(d.Anger)
-              .Append(" s=").Append(d.Sorrow).Append(" p=").Append(d.Pleasure);
-            foreach (var kv in d.Affinity) sb.Append(" aff:").Append(kv.Key).Append('=').Append(kv.Value);
-            foreach (var kv in d.Hostility) sb.Append(" hos:").Append(kv.Key).Append('=').Append(kv.Value);
+              .Append(" s=").Append(d.Sadness).Append(" p=").Append(d.Pleasure);
+            foreach (var kv in d.Relations)
+                sb.Append(" rel:").Append(kv.Key)
+                  .Append("=(").Append(kv.Value.Affection).Append(',').Append(kv.Value.Hostility)
+                  .Append(',').Append(kv.Value.Trust).Append(',').Append(kv.Value.Fear).Append(')');
             sb.Append('\n');
         }
         foreach (var (ev, v) in p.Progress)
@@ -3593,7 +3602,8 @@ public static class Program
             {
                 CharacterId = "hero",
                 Joy = 70, Anger = 10,
-                Affinity = { ["villager"] = 65 },
+                Relations = { ["villager"] = new LivAy.World.Plugin.StoryAdapter.RelationDelta
+                    { Affection = 65 } },
             },
         },
         Progress = { ("intro", 3) },
@@ -3618,8 +3628,9 @@ public static class Program
             .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>().Get(hero);
         Eq(70, state.Joy, "감정 반영");
         Eq(10, state.Anger, "감정 반영");
-        Eq(50, state.Sorrow, "미지정 감정은 기본값 유지");
-        Eq(65, state.Affinity["villager"], "관계 반영");
+        Eq(50, state.Sadness, "미지정 감정은 기본값 유지");
+        Eq(65, state.Relations["villager"].Affection, "관계 반영");
+        Eq(0, state.Relations["villager"].Trust, "보내지 않은 축은 0에서 시작한다");
 
         // 진행도·플래그는 Globals의 story.* 네임스페이스로
         Eq("3", rt.World.Globals["story.progress.intro"], "진행도");
@@ -3686,8 +3697,27 @@ public static class Program
             LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
             new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
             {
-                CharacterId = "hero", Affinity = { ["villager"] = -5 },
+                CharacterId = "hero",
+                Relations = { ["villager"] = new LivAy.World.Plugin.StoryAdapter.RelationDelta
+                    { Affection = -5 } },
             }).ErrorCode, "관계 범위 밖 거절");
+        // 새로 들인 두 축도 같은 문을 지난다 — 검증에서 빠뜨리기 쉬운 자리다
+        Eq("STORY_VALUE_OUT_OF_RANGE", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
+            new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
+            {
+                CharacterId = "hero",
+                Relations = { ["villager"] = new LivAy.World.Plugin.StoryAdapter.RelationDelta
+                    { Trust = 101 } },
+            }).ErrorCode, "신뢰 범위 밖 거절");
+        Eq("STORY_VALUE_OUT_OF_RANGE", Issue(
+            LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin.ApplyStateDelta,
+            new LivAy.World.Plugin.StoryAdapter.ApplyStateDeltaPayload
+            {
+                CharacterId = "hero",
+                Relations = { ["villager"] = new LivAy.World.Plugin.StoryAdapter.RelationDelta
+                    { Fear = -1 } },
+            }).ErrorCode, "두려움 범위 밖 거절");
 
         // 실패한 장면은 Applied=false와 오류 코드를 돌려준다
         var bad = LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(rt,

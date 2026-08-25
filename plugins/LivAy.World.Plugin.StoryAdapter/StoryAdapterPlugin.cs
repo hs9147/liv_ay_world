@@ -41,11 +41,19 @@ namespace LivAy.World.Plugin.StoryAdapter
     public sealed class ApplyStateDeltaPayload
     {
         public string CharacterId = "";
-        public int? Joy, Anger, Sorrow, Pleasure;
-        public SortedDictionary<string, int> Affinity =
-            new SortedDictionary<string, int>(StringComparer.Ordinal);
-        public SortedDictionary<string, int> Hostility =
-            new SortedDictionary<string, int>(StringComparer.Ordinal);
+        public int? Joy, Anger, Sadness, Pleasure;
+        /// <summary>
+        /// 상대 characterId → 바꿀 축만 담은 부분 갱신. backend
+        /// <c>relationship_delta[]</c>가 축을 선택적으로 보내는 것과 같은 모양이다.
+        /// </summary>
+        public SortedDictionary<string, RelationDelta> Relations =
+            new SortedDictionary<string, RelationDelta>(StringComparer.Ordinal);
+    }
+
+    /// <summary>지정된 축만 갱신한다 — null은 "이 축은 건드리지 않는다".</summary>
+    public sealed class RelationDelta
+    {
+        public int? Affection, Hostility, Trust, Fear;
     }
 
     public sealed class SetProgressPayload
@@ -267,14 +275,15 @@ namespace LivAy.World.Plugin.StoryAdapter
                 return (StoryErrors.UnknownCharacter,
                     $"등장하지 않은 캐릭터: {p.CharacterId} — enter_scene이 선행되어야 한다");
 
-            foreach (var value in new[] { p.Joy, p.Anger, p.Sorrow, p.Pleasure })
+            foreach (var value in new[] { p.Joy, p.Anger, p.Sadness, p.Pleasure })
                 if (value != null && (value < NarrativeState.MinValue || value > NarrativeState.MaxValue))
                     return (StoryErrors.ValueOutOfRange, $"감정 값 {value}는 0~100 범위 밖");
-            foreach (var map in new[] { p.Affinity, p.Hostility })
-                foreach (var kv in map)
-                    if (kv.Value < NarrativeState.MinValue || kv.Value > NarrativeState.MaxValue)
+            foreach (var kv in p.Relations)
+                foreach (var value in new[] { kv.Value.Affection, kv.Value.Hostility,
+                                              kv.Value.Trust, kv.Value.Fear })
+                    if (value != null && (value < NarrativeState.MinValue || value > NarrativeState.MaxValue))
                         return (StoryErrors.ValueOutOfRange,
-                            $"{kv.Key} 관계 값 {kv.Value}는 0~100 범위 밖");
+                            $"{kv.Key} 관계 값 {value}는 0~100 범위 밖");
             return null;
         }
 
@@ -286,13 +295,19 @@ namespace LivAy.World.Plugin.StoryAdapter
 
             if (p.Joy != null) state.Joy = NarrativeState.Clamp(p.Joy.Value);
             if (p.Anger != null) state.Anger = NarrativeState.Clamp(p.Anger.Value);
-            if (p.Sorrow != null) state.Sorrow = NarrativeState.Clamp(p.Sorrow.Value);
+            if (p.Sadness != null) state.Sadness = NarrativeState.Clamp(p.Sadness.Value);
             if (p.Pleasure != null) state.Pleasure = NarrativeState.Clamp(p.Pleasure.Value);
 
-            foreach (var kv in p.Affinity)
-                state.Affinity[kv.Key] = NarrativeState.Clamp(kv.Value);
-            foreach (var kv in p.Hostility)
-                state.Hostility[kv.Key] = NarrativeState.Clamp(kv.Value);
+            // 없던 상대는 4축 0에서 시작한다 — backend init_char_states와 같다.
+            foreach (var kv in p.Relations)
+            {
+                state.Relations.TryGetValue(kv.Key, out var relation);
+                if (kv.Value.Affection != null) relation.Affection = NarrativeState.Clamp(kv.Value.Affection.Value);
+                if (kv.Value.Hostility != null) relation.Hostility = NarrativeState.Clamp(kv.Value.Hostility.Value);
+                if (kv.Value.Trust != null) relation.Trust = NarrativeState.Clamp(kv.Value.Trust.Value);
+                if (kv.Value.Fear != null) relation.Fear = NarrativeState.Clamp(kv.Value.Fear.Value);
+                state.Relations[kv.Key] = relation;
+            }
 
             ctx.Events.EmitWithData(StateChangedEvent, id, ("characterId", p.CharacterId));
         }

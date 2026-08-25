@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://livay.world/schemas/story-adapter/narrative-state.schema.json",
-  "title": "NarrativeState v1 (StoryAdapter Plugin Component)",
-  "description": "캐릭터 Entity의 서사 상태. Story Manager 상태 모델(감정 희노애락 0~100, 관계 호의/악의 0~100)의 World 측 사본.",
+  "title": "NarrativeState v2 (StoryAdapter Plugin Component)",
+  "description": "캐릭터 Entity의 서사 상태. Story Manager 상태 모델의 World 측 사본. 어휘는 backend를 따른다 — 감정 희노애락 = joy/anger/sadness/pleasure (story_manager._EMO_EN_KO), 관계 호의/악의/신뢰/두려움 = affection/hostility/trust/fear (content.CharacterRelationship).",
   "type": "object",
   "properties": {
     "characterId": {
@@ -22,7 +22,7 @@
           "minimum": 0,
           "maximum": 100
         },
-        "sorrow": {
+        "sadness": {
           "type": "integer",
           "minimum": 0,
           "maximum": 100
@@ -36,25 +36,49 @@
       "required": [
         "joy",
         "anger",
-        "sorrow",
+        "sadness",
         "pleasure"
       ],
       "additionalProperties": false
     },
-    "affinity": {
+    "relations": {
       "type": "object",
+      "description": "상대 characterId → 그 상대에 대한 감정 4축. 축별로 맵을 나누지 않는다 — backend가 낼 수 없는 '호의만 있고 신뢰는 없는 상대'를 표현 불가능하게 둔다.",
       "additionalProperties": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 100
-      }
-    },
-    "hostility": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 100
+        "type": "object",
+        "properties": {
+          "affection": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "호의"
+          },
+          "hostility": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "악의"
+          },
+          "trust": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "신뢰"
+          },
+          "fear": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "두려움"
+          }
+        },
+        "required": [
+          "affection",
+          "hostility",
+          "trust",
+          "fear"
+        ],
+        "additionalProperties": false
       }
     }
   },

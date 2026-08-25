@@ -2,10 +2,30 @@
   "sceneId": "H-830512_s03_mother_room",
   "regionId": "mother_room",
   "cast": [
-    { "characterId": "char_mother", "templateId": "character.mother", "spawn": { "x": 3, "y": 3 } }
+    {
+      "characterId": "char_mother",
+      "templateId": "character.mother",
+      "spawn": {
+        "x": 3,
+        "y": 3
+      }
+    }
   ],
   "stateDeltas": [
-    { "characterId": "char_mother", "emotions": { "joy": 0, "anger": 55, "sorrow": 95, "pleasure": 0 } }
+    {
+      "characterId": "char_mother",
+      "emotions": {
+        "joy": 0,
+        "anger": 55,
+        "sadness": 95,
+        "pleasure": 0
+      }
+    }
   ],
-  "flags": [{ "flagId": "mother_confined", "value": true }]
+  "flags": [
+    {
+      "flagId": "mother_confined",
+      "value": true
+    }
+  ]
 }

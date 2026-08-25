@@ -24,11 +24,10 @@ namespace LivAy.World.Plugin.StoryAdapter
     public sealed class SceneStateDelta
     {
         public string CharacterId = "";
-        public int? Joy, Anger, Sorrow, Pleasure;
-        public SortedDictionary<string, int> Affinity =
-            new SortedDictionary<string, int>(StringComparer.Ordinal);
-        public SortedDictionary<string, int> Hostility =
-            new SortedDictionary<string, int>(StringComparer.Ordinal);
+        public int? Joy, Anger, Sadness, Pleasure;
+        /// <summary>상대 characterId → 바꿀 축만 담은 부분 갱신.</summary>
+        public SortedDictionary<string, RelationDelta> Relations =
+            new SortedDictionary<string, RelationDelta>(StringComparer.Ordinal);
     }
 
     public sealed class ScenePayload
@@ -165,9 +164,8 @@ namespace LivAy.World.Plugin.StoryAdapter
                 {
                     CharacterId = delta.CharacterId,
                     Joy = delta.Joy, Anger = delta.Anger,
-                    Sorrow = delta.Sorrow, Pleasure = delta.Pleasure,
-                    Affinity = delta.Affinity,
-                    Hostility = delta.Hostility,
+                    Sadness = delta.Sadness, Pleasure = delta.Pleasure,
+                    Relations = delta.Relations,
                 });
                 if (outcome.Status != CommandStatus.Success)
                     result.Warnings.Add($"{delta.CharacterId} 상태 변경 거절: {outcome.ErrorCode}");

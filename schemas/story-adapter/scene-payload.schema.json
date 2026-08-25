@@ -63,7 +63,7 @@
                 "minimum": 0,
                 "maximum": 100
               },
-              "sorrow": {
+              "sadness": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 100
@@ -75,25 +75,41 @@
               }
             },
             "additionalProperties": false,
-            "description": "희(joy)/노(anger)/애(sorrow)/락(pleasure)"
+            "description": "희(joy)/노(anger)/애(sadness)/락(pleasure) — backend story_manager 어휘"
           },
-          "affinity": {
+          "relations": {
             "type": "object",
+            "description": "상대 characterId → 바꿀 축만 담은 부분 갱신. backend relationship_delta[]와 같은 모양이다 — 빠진 축은 '건드리지 않는다'이고, 없던 상대는 4축 0에서 시작한다.",
             "additionalProperties": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 100
-            },
-            "description": "상대 characterId → 호의 0~100"
-          },
-          "hostility": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 100
-            },
-            "description": "상대 characterId → 악의 0~100"
+              "type": "object",
+              "properties": {
+                "affection": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "호의"
+                },
+                "hostility": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "악의"
+                },
+                "trust": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "신뢰"
+                },
+                "fear": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "description": "두려움"
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -112,7 +128,8 @@
           },
           "value": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "backend Event.stage_range의 0~6 정수 척도. story_manager의 float stage가 아니다."
           }
         },
         "required": [
@@ -146,7 +163,10 @@
     "exits": {
       "type": "array",
       "description": "이 장면에서 월드를 떠나는 인물 → story.exit_scene. 가장 마지막에 적용되므로 떠나는 인물도 이 장면의 stateDeltas를 먼저 받는다. World는 '더 이상 이 세계에 없다'만 표현하며, 죽음인지 단순 퇴장인지의 의미는 backend가 갖는다.",
-      "items": { "type": "string", "minLength": 1 }
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
     },
     "charLinks": {
       "type": "array",

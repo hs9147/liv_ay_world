@@ -2,44 +2,162 @@
   "sceneId": "H-830512_s01_the_name",
   "regionId": "cottage",
   "cast": [
-    { "characterId": "char_father", "templateId": "character.father", "spawn": { "x": 5, "y": 2 } },
-    { "characterId": "char_mother", "templateId": "character.mother", "spawn": { "x": 6, "y": 2 } },
-    { "characterId": "char_el",     "templateId": "character.el",     "spawn": { "x": 5, "y": 1 } },
-    { "characterId": "char_roy",    "templateId": "character.roy",    "spawn": { "x": 6, "y": 1 } },
-    { "characterId": "char_captain", "templateId": "character.crusade_captain", "spawn": { "x": 5, "y": 6 } },
-    { "characterId": "char_knight_1", "templateId": "character.crusade_knight", "spawn": { "x": 4, "y": 6 } },
-    { "characterId": "char_knight_2", "templateId": "character.crusade_knight", "spawn": { "x": 6, "y": 6 } }
+    {
+      "characterId": "char_father",
+      "templateId": "character.father",
+      "spawn": {
+        "x": 5,
+        "y": 2
+      }
+    },
+    {
+      "characterId": "char_mother",
+      "templateId": "character.mother",
+      "spawn": {
+        "x": 6,
+        "y": 2
+      }
+    },
+    {
+      "characterId": "char_el",
+      "templateId": "character.el",
+      "spawn": {
+        "x": 5,
+        "y": 1
+      }
+    },
+    {
+      "characterId": "char_roy",
+      "templateId": "character.roy",
+      "spawn": {
+        "x": 6,
+        "y": 1
+      }
+    },
+    {
+      "characterId": "char_captain",
+      "templateId": "character.crusade_captain",
+      "spawn": {
+        "x": 5,
+        "y": 6
+      }
+    },
+    {
+      "characterId": "char_knight_1",
+      "templateId": "character.crusade_knight",
+      "spawn": {
+        "x": 4,
+        "y": 6
+      }
+    },
+    {
+      "characterId": "char_knight_2",
+      "templateId": "character.crusade_knight",
+      "spawn": {
+        "x": 6,
+        "y": 6
+      }
+    }
   ],
   "stateDeltas": [
     {
       "characterId": "char_el",
-      "emotions": { "joy": 0, "anger": 60, "sorrow": 95, "pleasure": 0 },
-      "hostility": { "char_captain": 80 },
-      "affinity": { "char_father": 100, "char_mother": 100, "char_roy": 90 }
+      "emotions": {
+        "joy": 0,
+        "anger": 60,
+        "sadness": 95,
+        "pleasure": 0
+      },
+      "relations": {
+        "char_captain": {
+          "hostility": 80
+        },
+        "char_father": {
+          "affection": 100
+        },
+        "char_mother": {
+          "affection": 100
+        },
+        "char_roy": {
+          "affection": 90
+        }
+      }
     },
     {
       "characterId": "char_roy",
-      "emotions": { "joy": 0, "anger": 85, "sorrow": 90, "pleasure": 0 },
-      "hostility": { "char_captain": 95 },
-      "affinity": { "char_father": 100, "char_mother": 100, "char_el": 95 }
+      "emotions": {
+        "joy": 0,
+        "anger": 85,
+        "sadness": 90,
+        "pleasure": 0
+      },
+      "relations": {
+        "char_captain": {
+          "hostility": 95
+        },
+        "char_el": {
+          "affection": 95
+        },
+        "char_father": {
+          "affection": 100
+        },
+        "char_mother": {
+          "affection": 100
+        }
+      }
     },
     {
       "characterId": "char_mother",
-      "emotions": { "joy": 0, "anger": 40, "sorrow": 100, "pleasure": 0 },
-      "hostility": { "char_captain": 90 }
+      "emotions": {
+        "joy": 0,
+        "anger": 40,
+        "sadness": 100,
+        "pleasure": 0
+      },
+      "relations": {
+        "char_captain": {
+          "hostility": 90
+        }
+      }
     },
     {
       "characterId": "char_father",
-      "emotions": { "joy": 0, "anger": 20, "sorrow": 70, "pleasure": 0 },
-      "affinity": { "char_el": 100, "char_mother": 100, "char_roy": 100 }
+      "emotions": {
+        "joy": 0,
+        "anger": 20,
+        "sadness": 70,
+        "pleasure": 0
+      },
+      "relations": {
+        "char_el": {
+          "affection": 100
+        },
+        "char_mother": {
+          "affection": 100
+        },
+        "char_roy": {
+          "affection": 100
+        }
+      }
     }
   ],
   "progress": [
-    { "eventId": "name_revealed", "value": 1 }
+    {
+      "eventId": "name_revealed",
+      "value": 1
+    }
   ],
   "flags": [
-    { "flagId": "name_revealed", "value": true },
-    { "flagId": "father_taken", "value": true }
+    {
+      "flagId": "name_revealed",
+      "value": true
+    },
+    {
+      "flagId": "father_taken",
+      "value": true
+    }
   ],
-  "exits": ["char_father"]
+  "exits": [
+    "char_father"
+  ]
 }

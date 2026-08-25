@@ -68,15 +68,18 @@ namespace LivAy.World.Shell.Unity2D
                 {
                     delta.Joy = (int?)emotions["joy"];
                     delta.Anger = (int?)emotions["anger"];
-                    delta.Sorrow = (int?)emotions["sorrow"];
+                    delta.Sadness = (int?)emotions["sadness"];
                     delta.Pleasure = (int?)emotions["pleasure"];
                 }
-                if (n["affinity"] is JObject affinity)
-                    foreach (var kv in affinity)
-                        delta.Affinity[kv.Key] = (int)kv.Value;
-                if (n["hostility"] is JObject hostility)
-                    foreach (var kv in hostility)
-                        delta.Hostility[kv.Key] = (int)kv.Value;
+                if (n["relations"] is JObject relations)
+                    foreach (var kv in relations)
+                        delta.Relations[kv.Key] = new RelationDelta
+                        {
+                            Affection = (int?)kv.Value["affection"],
+                            Hostility = (int?)kv.Value["hostility"],
+                            Trust = (int?)kv.Value["trust"],
+                            Fear = (int?)kv.Value["fear"],
+                        };
                 payload.StateDeltas.Add(delta);
             }
 
