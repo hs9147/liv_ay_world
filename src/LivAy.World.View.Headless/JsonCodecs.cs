@@ -5,6 +5,7 @@ using LivAy.World.Kernel.Domain.Components;
 using LivAy.World.Kernel.Ecs;
 using LivAy.World.Kernel.Math;
 using LivAy.World.Kernel.Persistence;
+using LivAy.World.Kernel.Plugins;
 using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.View.Headless;
@@ -113,25 +114,82 @@ public static class ComponentJsonCodecs
     /// 때문에 Plugin을 참조할 수 없어서 등록될 자리가 없다. 코덱을 Plugin이 내도록
     /// 여는 것이 후속이고, 그때까지는 조용히 빠뜨리는 대신 여기서 멈춘다.
     /// </summary>
-    private static (Writer Write, Reader Read) Codec(string schemaName)
+    public static JsonObject Write(string schemaName, IComponent component)
     {
         if (Codecs.TryGetValue(schemaName, out var codec))
-            return codec;
+            return codec.Write(component);
+
+        // Core가 아닌 것 — Plugin Component다. 스스로 저장될 수 있으면 그렇게 한다.
+        if (component is IPortableComponent portable)
+        {
+            var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            portable.WriteFields(fields);
+            var json = new JsonObject();
+            foreach (var kv in fields)
+                json[kv.Key] = kv.Value;
+            return json;
+        }
         throw new NotSupportedException(
-            $"no component codec for schema: {schemaName} — " +
-            "Plugin이 정의한 Component는 아직 저장되지 않는다");
+            $"no component codec for schema: {schemaName} — Core 코덱에도 없고 " +
+            $"{nameof(IPortableComponent)}도 구현하지 않았다");
     }
 
-    public static JsonObject Write(string schemaName, IComponent component) =>
-        Codec(schemaName).Write(component);
+    /// <summary>
+    /// Core Component 전용. Plugin Component가 올 수 없는 자리(MCP Tool 인자,
+    /// SetComponent payload)가 쓴다 — 타입을 알 길이 없는 대신 Core만 받는다.
+    /// </summary>
+    public static IComponent Read(string schemaName, JsonObject json)
+    {
+        if (Codecs.TryGetValue(schemaName, out var codec))
+            return codec.Read(json);
+        throw new NotSupportedException(
+            $"no component codec for schema: {schemaName} — 이 자리는 Core Component만 받는다");
+    }
 
-    public static IComponent Read(string schemaName, JsonObject json) =>
-        Codec(schemaName).Read(json);
+    /// <summary>
+    /// <paramref name="componentType"/>은 저장본의 스키마 이름으로 찾은 스토어의 타입이다.
+    /// Core는 사전이, Plugin은 스스로가 읽는다.
+    /// </summary>
+    public static IComponent Read(string schemaName, Type componentType, JsonObject json)
+    {
+        if (Codecs.TryGetValue(schemaName, out var codec))
+            return codec.Read(json);
+
+        var instance = Activator.CreateInstance(componentType);
+        if (instance is IPortableComponent portable)
+        {
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var kv in json)
+                fields[kv.Key] = (string)kv.Value!;
+            portable.ReadFields(fields);
+            return portable;
+        }
+        throw new NotSupportedException(
+            $"no component codec for schema: {schemaName} — Core 코덱에도 없고 " +
+            $"{nameof(IPortableComponent)}도 구현하지 않았다");
+    }
 }
 
 /// <summary>WorldState 전체의 JSON Snapshot 코덱 (ISnapshotCodec 구현).</summary>
 public sealed class JsonSnapshotCodec : ISnapshotCodec
 {
+    private readonly Dictionary<string, Type> _pluginComponents = new(StringComparer.Ordinal);
+
+    /// <param name="plugins">
+    /// 이 세계를 돌리던 Plugin. <b>복원에 필요하다</b> — 저장본은 스키마 <i>이름</i>만
+    /// 담는데, 그 이름으로 스토어를 만들려면 타입이 있어야 하고 View는 Plugin 타입을
+    /// 참조할 수 없다(성공 기준 5). Plugin 인스턴스를 받아 한 번 적재해 이름→타입을 얻는다.
+    /// </param>
+    public JsonSnapshotCodec(params IWorldPlugin[] plugins)
+    {
+        if (plugins == null || plugins.Length == 0)
+            return;
+        var scratch = KernelBootstrap.Create(new WorldMeta { WorldId = "codec_scratch" });
+        scratch.LoadPlugins(plugins);
+        foreach (var store in scratch.World.Components.Ordered())
+            _pluginComponents[store.SchemaName] = store.ComponentType;
+    }
+
     public byte[] Encode(WorldState world)
     {
         var root = new JsonObject
@@ -242,13 +300,17 @@ public sealed class JsonSnapshotCodec : ISnapshotCodec
 
         foreach (var kv in (JsonObject)root["components"]!)
         {
+            // Core가 아닌 스키마는 아직 스토어가 없다 — Plugin이 알려 준 타입으로 만든다.
+            if (!world.Components.HasSchema(kv.Key) && _pluginComponents.TryGetValue(kv.Key, out var t))
+                world.Components.RegisterIfAbsent(t);
             var store = world.Components.StoreByName(kv.Key);
             foreach (var n in (JsonArray)kv.Value!)
             {
                 var entry = (JsonObject)n!;
                 var e = (JsonArray)entry["e"]!;
                 var id = new EntityId((int)e[0]!, (int)e[1]!);
-                store.SetBoxed(id, ComponentJsonCodecs.Read(kv.Key, (JsonObject)entry["d"]!));
+                store.SetBoxed(id, ComponentJsonCodecs.Read(
+                    kv.Key, store.ComponentType, (JsonObject)entry["d"]!));
             }
         }
 
@@ -355,6 +417,7 @@ public static class CommandLogCodec
         CoreCommands.SetComponent => new SetComponentPayload
         {
             Entity = ParseEntity((string)json["entity"]!),
+            // Core Component만 온다 — Plugin Command의 payload 코덱은 아직 없다.
             Component = ComponentJsonCodecs.Read(
                 (string)json["schema"]!, (JsonObject)json["d"]!),
         },

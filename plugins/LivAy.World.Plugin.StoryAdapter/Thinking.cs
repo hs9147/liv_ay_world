@@ -1,7 +1,9 @@
-using System.Collections.Generic;
 using LivAy.World.Kernel.Ecs;
 using LivAy.World.Kernel.Events;
+using System.Collections.Generic;
+using System.Globalization;
 using LivAy.World.Kernel.Hashing;
+using LivAy.World.Kernel.Persistence;
 using LivAy.World.Kernel.Simulation;
 
 namespace LivAy.World.Plugin.StoryAdapter
@@ -20,7 +22,7 @@ namespace LivAy.World.Plugin.StoryAdapter
     /// 것은 "지금 얼마나 걸리나"가 아니라 <b>그 세계가 실제로 겪은 시간</b>이다.
     /// </summary>
     [ComponentSchema("Thinking", 1)]
-    public sealed class Thinking : IComponent
+    public sealed class Thinking : IPortableComponent
     {
         /// <summary>
         /// Story Manager 캐릭터 ID — 교차 참조 키 (<see cref="NarrativeState.CharacterId"/>와 같은 이유).
@@ -56,6 +58,20 @@ namespace LivAy.World.Plugin.StoryAdapter
             ElapsedTicks = ElapsedTicks,
             LimitTicks = LimitTicks,
         };
+
+        public void WriteFields(IDictionary<string, string> fields)
+        {
+            fields["characterId"] = CharacterId;
+            fields["elapsedTicks"] = ElapsedTicks.ToString(CultureInfo.InvariantCulture);
+            fields["limitTicks"] = LimitTicks.ToString(CultureInfo.InvariantCulture);
+        }
+
+        public void ReadFields(IReadOnlyDictionary<string, string> fields)
+        {
+            CharacterId = fields["characterId"];
+            ElapsedTicks = int.Parse(fields["elapsedTicks"], CultureInfo.InvariantCulture);
+            LimitTicks = int.Parse(fields["limitTicks"], CultureInfo.InvariantCulture);
+        }
     }
 
     /// <summary>

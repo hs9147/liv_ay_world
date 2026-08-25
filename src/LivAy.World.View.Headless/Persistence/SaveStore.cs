@@ -97,7 +97,8 @@ public static class SaveStore
 
     // ── 읽기 ──
 
-    public static (SaveHeader Header, WorldState World) ReadSnapshot(string dir, string snapshotId)
+    public static (SaveHeader Header, WorldState World) ReadSnapshot(string dir, string snapshotId,
+        params IWorldPlugin[] plugins)
     {
         string path = Path.Combine(dir, "snapshots", $"{snapshotId}.snap.gz");
         using var file = File.OpenRead(path);
@@ -125,7 +126,7 @@ public static class SaveStore
         // "Plugin 없이 저장된 세계"로 판정한다.
         foreach (var id in (JsonArray?)json["plugins"] ?? new JsonArray())
             header.PluginIds.Add((string)id!);
-        return (header, new JsonSnapshotCodec().Decode(buffer.ToArray()));
+        return (header, new JsonSnapshotCodec(plugins).Decode(buffer.ToArray()));
     }
 
     public static List<CommandEnvelope> ReadCommandLog(string dir)
@@ -201,7 +202,7 @@ public static class SaveStore
     /// </summary>
     public static ReplayReport Replay(string dir, params IWorldPlugin[] plugins)
     {
-        var (header, world) = ReadSnapshot(dir, "initial");
+        var (header, world) = ReadSnapshot(dir, "initial", plugins ?? Array.Empty<IWorldPlugin>());
         var log = ReadCommandLog(dir);
         var hashes = ReadHashes(dir);
 

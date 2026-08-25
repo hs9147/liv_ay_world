@@ -49,7 +49,7 @@ public static class WorldArchive
     /// </summary>
     public static WorldHost Revive(string dir, params IWorldPlugin[] plugins)
     {
-        var (header, world) = SaveStore.ReadSnapshot(dir, "initial");
+        var (header, world) = SaveStore.ReadSnapshot(dir, "initial", plugins);
 
         // 저장 시점과 다른 Plugin 조합으로 되살리면 그 세계는 같은 세계가 아니다 —
         // 없는 Plugin의 Command는 UNKNOWN_COMMAND이고 System이 안 돌아 상태가 갈린다.

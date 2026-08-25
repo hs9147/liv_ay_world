@@ -3249,23 +3249,47 @@ public static class Program
             $"{loaded.ExpectedHash:x16} vs {loaded.ActualHash:x16})");
         Directory.Delete(sysDir, true);
 
-        // ── 아직 열지 않은 벽 둘. 이름 있는 예외로 멈추는지만 확인한다 ──
+        // ── Plugin Component가 실제로 왕복한다 (IPortableComponent) ──
         var withPlugin = WorldSpecLoader.Load(Path.Combine(root,
             "tests/LivAy.World.Fixtures/story/h-830512.world.json"));
         withPlugin.LoadPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
         LivAy.World.Plugin.StoryAdapter.SceneApplier.ApplyScene(withPlugin,
             LoadScene(Path.Combine(root,
                 "tests/LivAy.World.Fixtures/story/s01-the-name.scene.json")), scope);
-        string componentWall = "";
-        try
-        {
-            LivAy.World.View.Headless.Persistence.SaveStore.WriteSnapshot(
-                plain, "with_plugin", withPlugin.World);
-        }
-        catch (NotSupportedException e) { componentWall = e.Message; }
-        True(componentWall.Contains("NarrativeState"),
-            $"Plugin Component는 아직 저장되지 않고, 그 사실이 이름으로 멈춘다: {componentWall}");
+        var elId = LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin
+            .FindCharacter(withPlugin.World, "char_el")!.Value;
+        withPlugin.World.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>()
+            .Set(elId, new LivAy.World.Plugin.StoryAdapter.Thinking
+            { CharacterId = "char_el", ElapsedTicks = 4, LimitTicks = 100 });
 
+        ulong before = withPlugin.World.ComputeStateHash();
+        LivAy.World.View.Headless.Persistence.SaveStore.WriteSnapshot(
+            plain, "with_plugin", withPlugin.World);
+        var (_, restored) = LivAy.World.View.Headless.Persistence.SaveStore.ReadSnapshot(
+            plain, "with_plugin", new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
+
+        True(before == restored.ComputeStateHash(),
+            $"Plugin Component가 담긴 세계가 해시까지 왕복한다: " +
+            $"{before:x16} vs {restored.ComputeStateHash():x16}");
+
+        // 필드가 실제로 살아 왔는지 — 해시만 보면 둘 다 비었어도 같다
+        var restoredNarrative = restored.Components
+            .Store<LivAy.World.Plugin.StoryAdapter.NarrativeState>();
+        LivAy.World.Plugin.StoryAdapter.NarrativeState Restored(string characterId)
+        {
+            foreach (var kv in restoredNarrative.Ordered())
+                if (kv.Value.CharacterId == characterId)
+                    return kv.Value;
+            throw new Exception($"복원되지 않은 인물: {characterId}");
+        }
+        var el = Restored("char_el");
+        Eq(95, el.Sadness, "감정이 왕복한다");
+        Eq(80, el.Relations["char_captain"].Hostility, "중첩된 관계도 왕복한다");
+        Eq(100, el.Relations["char_father"].Affection, "관계는 상대별로 갈린 채 왕복한다");
+        Eq(4, restored.Components.Store<LivAy.World.Plugin.StoryAdapter.Thinking>()
+            .Ordered().First().Value.ElapsedTicks, "생각의 경과도 왕복한다");
+
+        // ── 아직 열지 않은 벽: Plugin Command payload 코덱 ──
         string commandWall = "";
         try
         {
@@ -3283,7 +3307,7 @@ public static class Program
         }
         catch (NotSupportedException e) { commandWall = e.Message; }
         True(commandWall.Contains("story.set_flag"),
-            $"Plugin Command도 아직 저장되지 않는다: {commandWall}");
+            $"Plugin Command payload는 아직 저장되지 않고, 그 사실이 이름으로 멈춘다: {commandWall}");
 
         Directory.Delete(dir, true);
         Directory.Delete(plain, true);

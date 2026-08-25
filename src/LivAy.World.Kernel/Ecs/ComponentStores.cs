@@ -31,6 +31,22 @@ namespace LivAy.World.Kernel.Ecs
             return Register<T>();
         }
 
+        /// <summary>
+        /// 타입을 런타임에 받아 등록한다. <b>Snapshot 복원이 쓴다</b> — 복원은 저장본에
+        /// 적힌 스키마 이름으로 시작하므로 제네릭 인자를 컴파일 타임에 알 수 없고,
+        /// Plugin Component는 View가 타입을 참조할 수도 없다(성공 기준 5).
+        /// </summary>
+        public void RegisterIfAbsent(Type componentType)
+        {
+            if (_byType.ContainsKey(componentType))
+                return;
+            if (!typeof(IComponent).IsAssignableFrom(componentType))
+                throw new InvalidOperationException(
+                    $"IComponent가 아니다: {componentType.Name}");
+            AddExisting((IComponentStore)Activator.CreateInstance(
+                typeof(ComponentStore<>).MakeGenericType(componentType))!);
+        }
+
         /// <summary>WorldState.Clone이 복제 스토어를 등록할 때 사용.</summary>
         internal void AddExisting(IComponentStore store)
         {
