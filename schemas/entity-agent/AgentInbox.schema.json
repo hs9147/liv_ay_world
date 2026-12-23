@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AgentInbox Plugin Component v1",
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": "string",
+      "pattern": "^(?:[0-9]|[12][0-9]|3[0-2])$"
+    }
+  },
+  "patternProperties": {
+    "^(?:[0-9]|[12][0-9]|3[01])\\.(?:id|sender|kind|delivery|expires)$": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "count"
+  ],
+  "additionalProperties": false
+}

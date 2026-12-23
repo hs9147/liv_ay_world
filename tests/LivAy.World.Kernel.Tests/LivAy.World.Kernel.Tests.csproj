@@ -14,6 +14,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/LivAy.World.AgentRuntime/LivAy.World.AgentRuntime.csproj" />
+    <ProjectReference Include="../../plugins/LivAy.World.Plugin.EntityAgent/LivAy.World.Plugin.EntityAgent.csproj" />
     <ProjectReference Include="..\..\src\LivAy.World.Kernel\LivAy.World.Kernel.csproj" />
     <ProjectReference Include="..\..\src\LivAy.World.View.Headless\LivAy.World.View.Headless.csproj" />
     <!-- 테스트는 Plugin 동작을 직접 검증하므로 참조한다 (Headless 본체는 참조하지 않는다) -->
@@ -39,6 +41,7 @@
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\WorldPresence.cs" Link="UnityWorldPresence.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\SceneSequence.cs" Link="UnitySceneSequence.cs" />
     <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\RemoteSceneSource.cs" Link="UnityRemoteSceneSource.cs" />
+    <Compile Include="..\..\unity\LivAyWorld2D\Assets\LivAyWorld\Shell\SceneImageSource.cs" Link="UnitySceneImageSource.cs" />
   </ItemGroup>
 
 </Project>

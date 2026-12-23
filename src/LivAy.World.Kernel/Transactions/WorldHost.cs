@@ -95,6 +95,8 @@ namespace LivAy.World.Kernel.Transactions
         private int _txCounter;
 
         public KernelRuntime Live { get; private set; }
+        public string WorldEpoch { get; private set; } = Guid.NewGuid().ToString("N");
+        public event Action<WorldHost>? PreparingTick;
         public WorldMode Mode { get; private set; } = WorldMode.Play;
         /// <summary>원자 교체(<see cref="Commit"/>) 대상 Transaction. 한 번에 하나뿐이다.</summary>
         public TransactionHandle? ActiveTx { get; private set; }
@@ -178,6 +180,7 @@ namespace LivAy.World.Kernel.Transactions
             if (Mode == WorldMode.Edit)
                 return;
 
+            PreparingTick?.Invoke(this);
             Live.Simulator.RunTick();
             if (_view == null)
                 return;
@@ -307,6 +310,7 @@ namespace LivAy.World.Kernel.Transactions
             promoted.Bus.ImportExecutedLog(Live.Bus.ExecutedLog);
             promoted.Bus.ImportExecutedLog(tx.Staging.Bus.ExecutedLog);
             Live = promoted;
+            WorldEpoch = Guid.NewGuid().ToString("N");
             _validation = promoted.Validation;
             ActiveTx = null;
             LastChangeSet = changes;

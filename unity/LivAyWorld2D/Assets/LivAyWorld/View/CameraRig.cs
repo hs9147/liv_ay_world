@@ -10,9 +10,10 @@ namespace LivAy.World.View.Unity2D
         public float PanSpeed = 12f;
         public float ZoomSpeed = 8f;
         public float MinSize = 3f;
-        public float MaxSize = 40f;
+        public float MaxSize = 80f;
 
         private Camera _camera;
+        private bool _modelPresentationConfigured;
 
         private void Awake()
         {
@@ -20,10 +21,10 @@ namespace LivAy.World.View.Unity2D
             _camera.orthographic = true;
             if (Root != null)
             {
-                _camera.orthographicSize = Mathf.Max(Root.Width, Root.Height) * 0.55f;
+                _camera.orthographicSize = Mathf.Max(Root.Width, Root.Height) * 0.55f*Root.CellSize;
                 transform.position = new Vector3(
-                    Root.Width * 0.5f * ViewSpace.TileSize,
-                    Root.Height * 0.5f * ViewSpace.TileSize,
+                    Root.Width * 0.5f * ViewSpace.TileSize*Root.CellSize,
+                    Root.Height * 0.5f * ViewSpace.TileSize*Root.CellSize,
                     -10f);
             }
         }
@@ -40,6 +41,28 @@ namespace LivAy.World.View.Unity2D
                 _camera.orthographicSize = Mathf.Clamp(
                     _camera.orthographicSize - scroll * ZoomSpeed * Time.deltaTime * 10f,
                     MinSize, MaxSize);
+        }
+
+        private void Start() => ConfigureModelPresentation();
+
+        public void ConfigureModelPresentation()
+        {
+            if (_modelPresentationConfigured || Root == null || !Root.ModelsActive) return;
+            _modelPresentationConfigured = true;
+            var target = new Vector3(Root.Width * .5f*Root.CellSize, Root.Height * .5f*Root.CellSize, -.35f);
+            transform.position = target + new Vector3(Root.Width * .75f*Root.CellSize, -Root.Height * .65f*Root.CellSize,
+                -Mathf.Max(Root.Width, Root.Height) * .65f*Root.CellSize);
+            // 모델 높이는 -Z다. 카메라의 위쪽도 여기에 맞춰 기립한 모델을 표시한다.
+            transform.rotation = Quaternion.LookRotation(target - transform.position, new Vector3(0, 0, -1));
+            _camera.orthographicSize = Mathf.Max(Root.Width * .38f, Root.Height * .55f)*Root.CellSize;
+            var key = new GameObject("Model key light");
+            key.transform.SetParent(transform, false);
+            key.transform.rotation = Quaternion.Euler(35, -30, 0);
+            var light = key.AddComponent<Light>();
+            light.type = LightType.Directional; light.intensity = 1.15f;
+            light.color = new Color(1f, .92f, .8f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(.50f, .56f, .66f);
         }
     }
 }

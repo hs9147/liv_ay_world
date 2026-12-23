@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VillageCondition Plugin Component v1",
+  "type": "object",
+  "properties": {
+    "UsePointXMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "UsePointYMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Energy": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Hunger": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Thirst": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "NextInteractionTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "BusyUntilTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "PendingAction": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "PendingTarget": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "PendingControlRevision": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LastAction": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "LastResult": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "LastRequest": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "LastFingerprint": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "CompletedInteractions": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LastVitalTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "FatigueDistanceMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    }
+  },
+  "required": [
+    "UsePointXMillimetres",
+    "UsePointYMillimetres",
+    "Energy",
+    "Hunger",
+    "Thirst",
+    "NextInteractionTick",
+    "BusyUntilTick",
+    "PendingAction",
+    "PendingTarget",
+    "PendingControlRevision",
+    "LastAction",
+    "LastResult",
+    "LastRequest",
+    "LastFingerprint",
+    "CompletedInteractions",
+    "LastVitalTick",
+    "FatigueDistanceMillimetres"
+  ],
+  "additionalProperties": false
+}

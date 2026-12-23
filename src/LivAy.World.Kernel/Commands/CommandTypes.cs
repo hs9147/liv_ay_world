@@ -6,7 +6,15 @@ using LivAy.World.Kernel.WorldModel;
 
 namespace LivAy.World.Kernel.Commands
 {
-    public enum ActorKind { User = 0, AiAgent = 1, Plugin = 2, Test = 3, System = 4 }
+    public enum ActorKind { User = 0, AiAgent = 1, Plugin = 2, Test = 3, System = 4, EntityAgent = 5 }
+
+    public enum CommandPhase { PostSystems = 0, PreSystems = 1 }
+
+    /// <summary>개체 입력의 몸체. 인증된 Scope의 몸체와 실행 시 대조한다.</summary>
+    public interface IEntityAgentCommand { EntityId Entity { get; } }
+    public interface IEntityTargetCommand { EntityId TargetEntity { get; } }
+    public interface IEntityControlState { bool AllowsUser(ActorRef user); }
+    public interface ICommandPayloadSnapshot { object SnapshotForLog(); }
 
     public readonly struct ActorRef
     {
@@ -23,12 +31,21 @@ namespace LivAy.World.Kernel.Commands
     {
         public ActorRef Actor { get; }
         public string TraceId { get; }
+        public EntityId? ControlledEntity { get; private set; }
+        public bool IsReplay { get; private set; }
 
         public ExecScope(ActorRef actor, string traceId)
         {
             Actor = actor;
             TraceId = traceId;
         }
+
+        // 이 팩토리는 신뢰된 앱 호스트의 경계다. 외부 JSON에서 Scope를 역직렬화하지 않는다.
+        public static ExecScope ForEntityAgent(string agentId, EntityId entity, string traceId) =>
+            new ExecScope(new ActorRef(ActorKind.EntityAgent, agentId), traceId) { ControlledEntity = entity };
+
+        public static ExecScope ForReplay() =>
+            new ExecScope(new ActorRef(ActorKind.System, "replay"), "trace-replay") { IsReplay = true };
     }
 
     public sealed class CommandEnvelope
@@ -38,6 +55,8 @@ namespace LivAy.World.Kernel.Commands
         public ActorRef Source;
         /// <summary>실행된 Tick. CommandBus가 실행 시점에 기록한다.</summary>
         public long Tick;
+        public CommandPhase Phase;
+        public long Ordinal;
         public object Payload = null!;
     }
 
@@ -68,6 +87,7 @@ namespace LivAy.World.Kernel.Commands
         public const string InvalidPlan = "INVALID_PLAN";
         public const string CriteriaUnmet = "CRITERIA_UNMET";
         public const string BudgetExceeded = "BUDGET_EXCEEDED";
+        public const string PermissionDenied = "PERMISSION_DENIED";
     }
 
     public sealed class CommandResult
@@ -131,6 +151,7 @@ namespace LivAy.World.Kernel.Commands
         /// payload를 쓰는 Plugin Command가 채운다.
         /// </summary>
         public Type? PayloadType { get; }
+        public bool AllowEntityAgent { get; }
 
         public CommandDescriptor(
             string type,
@@ -138,7 +159,8 @@ namespace LivAy.World.Kernel.Commands
             Action<CommandContext, object, CommandResult> execute,
             bool isWrite = true,
             IReadOnlyList<Plugins.PluginPermission>? requiredPermissions = null,
-            Type? payloadType = null)
+            Type? payloadType = null,
+            bool allowEntityAgent = false)
         {
             Type = type;
             IsWrite = isWrite;
@@ -146,6 +168,7 @@ namespace LivAy.World.Kernel.Commands
             Execute = execute;
             RequiredPermissions = requiredPermissions ?? Array.Empty<Plugins.PluginPermission>();
             PayloadType = payloadType;
+            AllowEntityAgent = allowEntityAgent;
         }
     }
 

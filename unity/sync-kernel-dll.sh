@@ -30,6 +30,13 @@ fi
 cp "$PLUGIN_SRC" "$PLUGINS/"
 echo "복사 완료: $PLUGINS/LivAy.World.Plugin.StoryAdapter.dll"
 
+# 개체별 자율 실행은 View 밖의 ShellDriver에서 조립한다.
+dotnet build src/LivAy.World.AgentRuntime -c Release --nologo -v q
+cp plugins/LivAy.World.Plugin.EntityAgent/bin/Release/netstandard2.1/LivAy.World.Plugin.EntityAgent.dll "$PLUGINS/"
+cp src/LivAy.World.AgentRuntime/bin/Release/netstandard2.1/LivAy.World.AgentRuntime.dll "$PLUGINS/"
+cp plugins/LivAy.World.Plugin.Town/bin/Release/netstandard2.1/LivAy.World.Plugin.Town.dll "$PLUGINS/"
+cp plugins/LivAy.World.Plugin.Village/bin/Release/netstandard2.1/LivAy.World.Plugin.Village.dll "$PLUGINS/"
+
 # parity 시나리오는 Headless와 Unity가 같은 파일을 써야 의미가 있다 —
 # tests/ 아래를 단일 원본으로 두고 Unity Assets로 복사한다.
 FIXTURES="unity/LivAyWorld2D/Assets/LivAyWorld/Fixtures"

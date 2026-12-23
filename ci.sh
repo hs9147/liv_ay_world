@@ -8,6 +8,7 @@ CLI="src/LivAy.World.View.Headless"
 FIXTURES="tests/LivAy.World.Fixtures/agent"
 
 echo "== build =="
+python3 tools/verify-agent-models.py
 dotnet build -c Release --nologo -v q
 
 echo "== unity view compile check (Unity API 스텁) =="
@@ -22,6 +23,11 @@ dotnet run --project tests/LivAy.World.Kernel.Tests -c Release --no-build
 
 echo "== verify-slice =="
 dotnet run --project "$CLI" -c Release --no-build -- verify-slice
+
+echo "== entity agents (rules + save/replay) =="
+dotnet run --project tools/entity-agent-demo -c Release --no-build -- --out artifacts/entity-agent-demo
+dotnet run --project tools/entity-agent-demo -c Release --no-build -- --deny-passage --out artifacts/entity-agent-denied
+dotnet run --project tools/entity-agent-demo -c Release --no-build -- --town --ticks 600 --out artifacts/entity-agent-town
 
 echo "== bench (성능 게이트) =="
 dotnet run --project "$CLI" -c Release --no-build -- bench

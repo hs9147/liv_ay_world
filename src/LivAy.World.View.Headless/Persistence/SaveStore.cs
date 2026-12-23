@@ -59,6 +59,12 @@ public static class SaveStore
                 slice.Add(log[j]);
             File.WriteAllBytes(SegmentPath(dir, segment), CommandLogCodec.Encode(slice));
         }
+        // 같은 저장 위치에 더 짧은 실행을 덮어쓸 때 이전의 뒷 세그먼트를 재생하지 않는다.
+        foreach (var file in Directory.GetFiles(Path.Combine(dir, "cmdlog"), "*.json"))
+        {
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (name.Length == 4 && int.TryParse(name, out int index) && index >= segment) File.Delete(file);
+        }
 
         var lines = new StringBuilder();
         foreach (var (tick, hash) in hashes)
@@ -230,7 +236,7 @@ public static class SaveStore
         // 로그는 런타임을 세운 뒤에 읽는다 — Plugin Command의 payload 타입이
         // 그 Registry에만 있다.
         var log = ReadCommandLog(dir, rt.Registry);
-        var scope = new ExecScope(new ActorRef(ActorKind.System, "replay"), "trace-replay");
+        var scope = ExecScope.ForReplay();
 
         var byTick = new Dictionary<long, List<CommandEnvelope>>();
         long maxTick = world.Tick;
@@ -252,23 +258,36 @@ public static class SaveStore
         long startTick = world.Tick;
         report.InitialHash = world.ComputeStateHash();
 
-        void Apply(long tick)
+        void Apply(long tick, CommandPhase phase)
         {
             if (!byTick.TryGetValue(tick, out var commands))
                 return;
-            foreach (var cmd in commands)
-                rt.Bus.Execute(cmd, scope);
-            report.CommandsReplayed += commands.Count;
+            foreach (var cmd in commands.OrderBy(c => c.Ordinal))
+            {
+                if (cmd.Phase != phase) continue;
+                if (phase == CommandPhase.PreSystems) rt.Simulator.Submit(cmd, scope);
+                else
+                {
+                    var applied = rt.Bus.Execute(cmd, scope, phase);
+                    if (applied.Status != CommandStatus.Success)
+                    { report.Match = false; report.SetupError = $"Recorded command rejected: {cmd.CommandId} ({applied.ErrorCode})"; }
+                }
+                report.CommandsReplayed++;
+            }
         }
 
         // 기록 시점의 실행 순서를 그대로 따른다: 해당 Tick의 시스템이 돈 뒤에
         // 그 Tick에서 발행된 Command가 적용된다. 시작 Tick의 Command가 먼저다.
-        Apply(startTick);
+        Apply(startTick, CommandPhase.PostSystems);
 
         for (long tick = startTick + 1; tick <= maxTick; tick++)
         {
+            Apply(tick, CommandPhase.PreSystems);
             rt.Simulator.RunTick();
-            Apply(tick);
+            if (rt.Simulator.LastTickResults.Any(r => r.Status != CommandStatus.Success))
+            { report.Match = false; report.SetupError = $"Recorded PreSystems input rejected at tick {tick}"; break; }
+            Apply(tick, CommandPhase.PostSystems);
+            if (!report.Match) break;
 
             if (!expected.TryGetValue(tick, out var want))
                 continue;

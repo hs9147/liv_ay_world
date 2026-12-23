@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ObjectProfile v1 (Liv-Ay compatible local authoring)",
+  "type": "object",
+  "maxProperties": 96,
+  "required": [
+    "id",
+    "kind",
+    "source"
+  ],
+  "patternProperties": {
+    "^(id|kind|source|(?:static|behavioral|object|appearance|bounds|routine)\\.[a-z_]+)$": {
+      "type": "string",
+      "maxLength": 512
+    }
+  },
+  "additionalProperties": false
+}

@@ -27,6 +27,7 @@ namespace LivAy.World.View.Unity2D
         [Tooltip("데모 월드 크기 (타일)")]
         public int Width = 24;
         public int Height = 24;
+        public float CellSize = 1f;
         public ulong Seed = 1234;
 
         [Header("Simulation")]
@@ -42,13 +43,22 @@ namespace LivAy.World.View.Unity2D
         [Header("Asset Profile")]
         [Tooltip("논리 AssetId → Sprite 매핑. 비우면 태그 기반 색상 사각형으로 폴백한다.")]
         public AssetProfile AssetProfile;
+        [Tooltip("생성한 3D 모델 Profile. 비우면 Resources/LivAyAgentModels를 사용한다.")]
+        public ModelAssetProfile ModelProfile;
+        public bool Prefer3DModels = true;
 
         public WorldHost Host { get; private set; }
         public string CurrentRegionId { get; private set; } = "main";
         public WorldMode Mode { get; private set; } = WorldMode.Play;
         public long Tick { get; private set; }
         public int VisibleEntityCount => _binder?.LiveCount ?? 0;
+        public int VisibleModelCount => _binder?.ModelCount ?? 0;
+        public bool ModelsActive => _binder?.HasModelProfile ?? false;
         public string SelectedEntityId { get; private set; }
+        /// <summary>앱 셸이 사용자 제어권 획득을 연결한다. View는 Plugin 타입을 모른다.</summary>
+        public System.Func<LivAy.World.Kernel.Ecs.EntityId, CommandResult> RequestPlayerControl;
+        public System.Func<LivAy.World.Kernel.Ecs.EntityId, GridPos, CommandResult> RequestPlayerMove;
+        public System.Func<bool> PointerOverOverlay;
 
         private EntityViewBinder _binder;
         private TilemapSync _tilemap;
@@ -60,7 +70,9 @@ namespace LivAy.World.View.Unity2D
 
         private void Awake()
         {
-            _binder = new EntityViewBinder(EntityRoot != null ? EntityRoot : transform, AssetProfile);
+            if (Prefer3DModels && ModelProfile == null) ModelProfile = Resources.Load<ModelAssetProfile>("LivAyAgentModels");
+            _binder = new EntityViewBinder(EntityRoot != null ? EntityRoot : transform, AssetProfile,
+                Prefer3DModels ? ModelProfile : null,CellSize);
             if (GroundTilemap != null && BlockedTilemap != null)
                 _tilemap = new TilemapSync(GroundTilemap, BlockedTilemap);
 
@@ -88,6 +100,19 @@ namespace LivAy.World.View.Unity2D
         }
 
         private void OnDestroy() => Host?.DetachView();
+
+        public void SetCellSize(float size) { CellSize=size;if(_binder!=null) _binder.CellSize=size; }
+
+        public void LoadWorld(WorldHost host)
+        {
+            Host?.DetachView();
+            Host = host;
+            SelectedEntityId = null;
+            _tickAccumulator = 0f;
+            _recentEvents.Clear();
+            foreach (var id in host.Live.World.Regions.Keys) { CurrentRegionId = id; break; }
+            Host.AttachView(this);
+        }
 
         private void Update()
         {
@@ -129,7 +154,7 @@ namespace LivAy.World.View.Unity2D
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
-                if (e.Type == "ENTITY_MOVED" || e.Type == "ENTITY_SPAWNED")
+                if (e.Type == "ENTITY_MOVED" || e.Type == "ENTITY_SPAWNED" || e.Type == "PROPERTY_CHANGED")
                     RefreshEntity(e.Source);
                 else if (e.Type == "ENTITY_DESTROYED" && e.Source != null)
                     _binder.Remove(e.Source);
@@ -169,11 +194,20 @@ namespace LivAy.World.View.Unity2D
         public void Select(string entityId) => SelectedEntityId = entityId;
 
         public string PickAt(Vector3 scenePos) => _binder.PickNearest(scenePos, 0.7f);
+        public string PickAtRay(Ray ray, Vector3 groundPoint) => _binder.PickRay(ray) ?? PickAt(groundPoint);
 
         public CommandResult SubmitMove(string entityId, Vector2Int target)
         {
             if (!LivAy.World.Kernel.Ecs.EntityId.TryParse(entityId, out var id))
                 return CommandResult.Fail("view", ErrorCodes.InvalidArgs, $"bad entity id: {entityId}");
+
+            if (RequestPlayerMove != null) return RequestPlayerMove(id, new GridPos(target.x,target.y));
+
+            if (RequestPlayerControl != null)
+            {
+                var control = RequestPlayerControl(id);
+                if (control.Status != CommandStatus.Success) return control;
+            }
 
             return Host.SubmitPlayCommand(new CommandEnvelope
             {

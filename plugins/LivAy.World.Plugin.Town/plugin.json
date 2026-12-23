@@ -1,0 +1,19 @@
+{
+  "id": "town",
+  "version": "0.1.0",
+  "runtimeVersion": "1.x",
+  "dependencies": [],
+  "supportedSpatialModes": [
+    "grid2d"
+  ],
+  "permissions": [
+    "world.write"
+  ],
+  "assemblyName": "LivAy.World.Plugin.Town",
+  "components": [
+    "ObjectProfile"
+  ],
+  "systems": [],
+  "commands": [],
+  "events": []
+}

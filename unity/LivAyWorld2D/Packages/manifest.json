@@ -7,7 +7,10 @@
     "com.unity.modules.jsonserialize": "1.0.0",
     "com.unity.modules.uielements": "1.0.0",
     "com.unity.nuget.newtonsoft-json": "3.2.1",
-    "com.unity.ugui": "2.0.0"
+    "com.unity.ugui": "2.0.0",
+    "com.netpyoung.webp": "0.3.22",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0"
   },
   "scopedRegistries": [
     {
@@ -17,7 +20,8 @@
         "com.ivanmurzak.unity.mcp",
         "extensions.unity.playerprefsex",
         "com.ivanmurzak",
-        "extensions.unity"
+        "extensions.unity",
+        "com.netpyoung.webp"
       ]
     }
   ]

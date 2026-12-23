@@ -2,7 +2,9 @@
   "name": "LivAyWorld.ShellDriver",
   "rootNamespace": "LivAy.World.Shell.Unity2D.Driver",
   "references": [
-    "LivAyWorld.Shell"
+    "LivAyWorld.Shell",
+    "LivAyWorld.View",
+    "unity.webp"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
@@ -11,7 +13,11 @@
   "precompiledReferences": [
     "LivAy.World.Kernel.dll",
     "LivAy.World.Plugin.StoryAdapter.dll",
-    "Newtonsoft.Json.dll"
+    "Newtonsoft.Json.dll",
+    "LivAy.World.Plugin.EntityAgent.dll",
+    "LivAy.World.AgentRuntime.dll",
+    "LivAy.World.Plugin.Town.dll",
+    "LivAy.World.Plugin.Village.dll"
   ],
   "autoReferenced": true,
   "defineConstraints": [],

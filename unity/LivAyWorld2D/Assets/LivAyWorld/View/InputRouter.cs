@@ -33,13 +33,13 @@ namespace LivAy.World.View.Unity2D
                 return;
             }
 
-            if (ViewCamera == null)
+            if (ViewCamera == null || (_root.PointerOverOverlay?.Invoke() ?? false))
                 return;
 
             if (Input.GetMouseButtonDown(0))
             {
                 var scene = ScenePoint();
-                string picked = _root.PickAt(scene);
+                string picked = _root.PickAtRay(ViewCamera.ScreenPointToRay(Input.mousePosition), scene);
                 _root.Select(picked);
                 LastMessage = picked != null ? $"선택: {picked}" : "선택 해제";
             }
@@ -50,7 +50,7 @@ namespace LivAy.World.View.Unity2D
                     LastMessage = "먼저 좌클릭으로 Entity를 선택하세요";
                     return;
                 }
-                var target = ViewSpace.ToGrid(ScenePoint());
+                var target = ViewSpace.ToGrid(ScenePoint(),_root.CellSize);
                 var result = _root.SubmitMove(_root.SelectedEntityId, target);
                 LastMessage = result.Status == CommandStatus.Success
                     ? $"이동 명령: {_root.SelectedEntityId} → ({target.x},{target.y})"
@@ -60,9 +60,10 @@ namespace LivAy.World.View.Unity2D
 
         private Vector3 ScenePoint()
         {
-            var p = ViewCamera.ScreenToWorldPoint(Input.mousePosition);
-            p.z = 0f;
-            return p;
+            // 기울어진 카메라에서도 입력은 논리 XY 평면에 투영한다.
+            var ray = ViewCamera.ScreenPointToRay(Input.mousePosition);
+            var ground = new Plane(Vector3.forward, Vector3.zero);
+            return ground.Raycast(ray, out float distance) ? ray.GetPoint(distance) : Vector3.zero;
         }
     }
 }

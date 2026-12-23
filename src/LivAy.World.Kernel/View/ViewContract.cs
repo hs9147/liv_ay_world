@@ -2,6 +2,9 @@ using System.Collections.Generic;
 
 namespace LivAy.World.Kernel.View
 {
+    /// <summary>플러그인이 표현에 공개하는 논리 상태. 엔진/모델을 참조하지 않는다.</summary>
+    public interface IVisualStateSource { string GetVisualState(long tick); }
+    public interface IPropertyViewSource { IEnumerable<KeyValuePair<string,string>> PublicProperties(); }
     // View Contract (설계서 §9.1). D-13 가드레일:
     //  1) 여기를 통과하는 모든 타입은 직렬화 가능한 DTO — 콜백·델리게이트·Kernel 내부 참조 금지
     //  2) View→Kernel 질의 없음 — 단방향 푸시만
@@ -15,6 +18,11 @@ namespace LivAy.World.Kernel.View
         public int Y;
         /// <summary>논리 Asset ID. 실제 자산 해석은 View의 Asset Profile 소관.</summary>
         public string? AssetId;
+        public string VisualState = "";
+        public bool MetricPosition;
+        public long PositionMillimetresX,PositionMillimetresY;
+        public int SpeedMillimetresPerSecond;
+        public Dictionary<string,string> Properties = new Dictionary<string,string>();
         public string[] Tags = System.Array.Empty<string>();
     }
 

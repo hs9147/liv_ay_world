@@ -335,7 +335,7 @@ get_command_history(f)   get_validation_report()
 
 **월드는 두 모드를 가진다:**
 
-- **Play 모드**: Tick이 진행되고 플레이어 입력이 처리된다. Agent는 **읽기 전용**.
+- **Play 모드**: Tick이 진행되고 플레이어 입력이 처리된다. 세계 편집 `AiAgent`는 **읽기 전용**. 개체 `EntityAgent`는 인증된 몸체의 허용된 행동만 제출한다 ([구현 범위](entity-agents.md), 2026-11-06).
 - **Edit 모드**: Tick이 일시정지된다. Agent 쓰기 Transaction은 Edit 모드에서만 실행된다.
 
 **Transaction 구현은 Staging Snapshot 방식이다:**
@@ -726,11 +726,11 @@ Story Adapter Plugin, NarrativeState, backend 연동, Movement/Interaction Plugi
 | ADR-004 | 런타임 중 AI 생성 코드 실행 금지. 공식 Plugin 승격 절차로만 기능 추가 | v1.2/1.3 유지 |
 | ADR-005 | 2D/3D는 동일 Kernel의 View 구현체. 계약 공통, 공간 데이터·Profile만 확장 | v1.3 유지 |
 | ADR-006 | Story Engine은 backend의 완성된 외부 시스템. Story Adapter Plugin으로만 연동 | v1.3 수정 |
-| ADR-007 | 내부 Agent↔World 도구 연결은 MCP. Kernel 직접 참조 금지 | v1.3 유지 |
+| ADR-007 | 세계 편집 Agent↔World는 MCP. 개체 Agent는 권위 Application Service의 제한된 EntityActionPort 사용 | 2026-11-06 개체 실행 범위 확장 |
 | ADR-008 | 외부 Agent 통신은 A2A로 하되 **MVP에서는 스키마만 정의, 구현 연기** | v1.3 수정 |
 | ADR-009 | 요청 해석·계획·하네싱·평가는 Control Plane 책임. Kernel은 자연어·LLM 비인식 | v1.3 유지 |
 | ADR-010 | 핵심 계층은 Control/World/View 3개 Plane. MCP/A2A는 Protocol Adapter | v1.4 채택 |
-| ADR-011 | 단일 World Agent Service, 역할은 내부 모듈 | v1.4 채택 |
+| ADR-011 | 세계 편집은 단일 World Agent Service의 내부 모듈. 세계 안 개체는 독립 상태·정책을 가지며 Runtime 공유 | 2026-11-06 개체 실행 범위 확장 |
 | ADR-012 | Kernel과 Application Service는 MCP 비종속. 테스트는 MCP 우회 직접 호출 허용 | v1.4 채택 |
 | ADR-013 | (A2A 도입 시) A2A는 Inbound Adapter이며 실행 계획·World 규칙을 갖지 않음 | v1.4 채택 |
 | ADR-014 | 논리 계층 분리 + 단일 프로세스 모듈러 모놀리스 배포 | v1.4 채택 |

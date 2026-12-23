@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Village interaction",
+  "type": "object",
+  "properties": {
+    "actor": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "action": {
+      "enum": [
+        "greet",
+        "work",
+        "rest",
+        "drink",
+        "eat",
+        "trade",
+        "passage"
+      ]
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "controlRevision": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    }
+  },
+  "required": [
+    "actor",
+    "target",
+    "action",
+    "requestId",
+    "controlRevision"
+  ],
+  "additionalProperties": false
+}

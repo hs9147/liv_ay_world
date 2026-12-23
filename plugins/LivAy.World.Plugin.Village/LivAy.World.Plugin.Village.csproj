@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>netstandard2.1</TargetFramework><LangVersion>9.0</LangVersion><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LivAy.World.Plugin.EntityAgent/LivAy.World.Plugin.EntityAgent.csproj" />
+    <ProjectReference Include="../LivAy.World.Plugin.StoryAdapter/LivAy.World.Plugin.StoryAdapter.csproj" />
+    <ProjectReference Include="../LivAy.World.Plugin.Town/LivAy.World.Plugin.Town.csproj" />
+  </ItemGroup>
+  <ItemGroup><None Update="plugin.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>

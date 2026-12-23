@@ -25,6 +25,12 @@ namespace LivAy.World.Shell.Unity2D.Driver
         [Tooltip("게임 세션 id. 이 세션의 현재 장면을 받는다.")]
         public string SessionId = "";
 
+        [Tooltip("media-api HTTPS 주소. 입력하면 장면당 2보석으로 이미지를 자동 생성한다.")]
+        public string MediaBaseUrl = "";
+        public string ImageStyle = "anime";
+        public LoginPanel Login;
+        public RealtimeSceneImageDriver Images { get; private set; }
+
         [Tooltip("조회 주기(초).")]
         [Range(1f, 60f)] public float IntervalSeconds = 5f;
 
@@ -44,6 +50,8 @@ namespace LivAy.World.Shell.Unity2D.Driver
 
         private void Start()
         {
+            Host ??= GetComponent<LivAy.World.View.Unity2D.WorldViewRoot>()?.Host;
+            Login ??= GetComponent<LoginPanel>();
             if (string.IsNullOrEmpty(BaseUrl) || string.IsNullOrEmpty(SessionId))
             {
                 Debug.Log("RemoteSceneDriver: BaseUrl 또는 SessionId가 비어 꺼진다");
@@ -52,8 +60,20 @@ namespace LivAy.World.Shell.Unity2D.Driver
             }
             // 토큰은 늦게 들어온다 — 지금 값을 굳히지 않고 부를 때 읽는다
             // (EventReportDriver가 같은 이유로 늦은 배선을 쓴다).
-            _transport = new HttpScenePayloadTransport(BaseUrl, () => IdTokenProvider?.Invoke());
+            System.Func<string> token = () => IdTokenProvider?.Invoke() ?? Login?.CurrentToken;
+            _transport = new HttpScenePayloadTransport(BaseUrl, token);
             _source = new RemoteSceneSource(_transport, Debug.LogWarning);
+            if (!string.IsNullOrWhiteSpace(MediaBaseUrl))
+            {
+                Images = gameObject.AddComponent<RealtimeSceneImageDriver>();
+                try { Images.Initialize(this, MediaBaseUrl, token); }
+                catch (System.Exception e)
+                {
+                    Debug.LogWarning("실시간 이미지 초기화 실패: " + e.Message);
+                    Destroy(Images);
+                    Images = null;
+                }
+            }
         }
 
         private void Update()
@@ -66,7 +86,10 @@ namespace LivAy.World.Shell.Unity2D.Driver
             // 런타임을 재조립해도 살아남는다 (WorldHost.InstallPlugins 참조).
             if (!_pluginsLoaded)
             {
-                if (Host.Live.Plugins.Loaded.Count == 0)
+                bool storyInstalled = false;
+                foreach (var plugin in Host.Live.Plugins.Loaded)
+                    if (plugin.Id == "story") storyInstalled = true;
+                if (!storyInstalled)
                     Host.InstallPlugins(new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin());
                 _pluginsLoaded = true;
             }

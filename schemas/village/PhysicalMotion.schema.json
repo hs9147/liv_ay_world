@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysicalMotion Plugin Component v1",
+  "type": "object",
+  "properties": {
+    "CellMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "TickRate": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "SpeedMillimetresPerSecond": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "ProgressMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "FractionRemainder": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "NextX": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "NextY": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "SegmentActive": {
+      "type": "string",
+      "enum": [
+        "0",
+        "1"
+      ]
+    },
+    "PositionMillimetresX": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "PositionMillimetresY": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "TravelledMillimetres": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    }
+  },
+  "required": [
+    "CellMillimetres",
+    "TickRate",
+    "SpeedMillimetresPerSecond",
+    "ProgressMillimetres",
+    "FractionRemainder",
+    "NextX",
+    "NextY",
+    "SegmentActive",
+    "PositionMillimetresX",
+    "PositionMillimetresY",
+    "TravelledMillimetres"
+  ],
+  "additionalProperties": false
+}

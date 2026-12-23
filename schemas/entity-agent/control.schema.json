@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AgentControlChange portable payload v1",
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string",
+      "pattern": "^e[0-9]+g[0-9]+$"
+    },
+    "controller": {
+      "enum": [
+        "agent",
+        "player",
+        "story",
+        "disabled"
+      ]
+    },
+    "controllerId": {
+      "type": "string"
+    },
+    "leaseUntilTick": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    }
+  },
+  "required": [
+    "entity",
+    "controller",
+    "controllerId",
+    "leaseUntilTick"
+  ],
+  "additionalProperties": false
+}

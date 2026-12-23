@@ -369,6 +369,9 @@ public static class CommandLogCodec
                 ["actorKind"] = (int)cmd.Source.Kind,
                 ["actorId"] = cmd.Source.Id,
                 ["tick"] = cmd.Tick,
+                ["logVersion"] = 2,
+                ["phase"] = (int)cmd.Phase,
+                ["ordinal"] = cmd.Ordinal,
                 ["payload"] = WritePayload(cmd.Type, cmd.Payload),
             });
         }
@@ -381,6 +384,13 @@ public static class CommandLogCodec
         foreach (var n in (JsonArray)JsonNode.Parse(data)!)
         {
             var c = (JsonObject)n!;
+            int version = (int?)c["logVersion"] ?? 1;
+            if (version != 1 && version != 2)
+                throw new FormatException($"Unsupported command log version: {version}");
+            if (version == 2 && (c["phase"] == null || c["ordinal"] == null))
+                throw new FormatException("v2 command requires phase and ordinal");
+            int phase = (int?)c["phase"] ?? 0;
+            if (phase < 0 || phase > 1) throw new FormatException("Unknown command phase");
             string type = (string)c["type"]!;
             result.Add(new CommandEnvelope
             {
@@ -388,6 +398,8 @@ public static class CommandLogCodec
                 Type = type,
                 Source = new ActorRef((ActorKind)(int)c["actorKind"]!, (string)c["actorId"]!),
                 Tick = (long)c["tick"]!,
+                Phase = (CommandPhase)phase,
+                Ordinal = (long?)c["ordinal"] ?? result.Count,
                 Payload = ReadPayload(type, (JsonObject)c["payload"]!, registry),
             });
         }

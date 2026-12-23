@@ -16,9 +16,10 @@ namespace LivAy.World.Kernel.Commands
         public List<IComponent> Components = new List<IComponent>();
     }
 
-    public sealed class MoveEntityPayload
+    public sealed class MoveEntityPayload : IEntityTargetCommand
     {
         public EntityId Entity;
+        EntityId IEntityTargetCommand.TargetEntity => Entity;
         public GridPos Target;
     }
 
@@ -94,8 +95,8 @@ namespace LivAy.World.Kernel.Commands
             result.CreatedEntities.Add(id);
             // 좌표는 ENTITY_MOVED와 같은 자리(X·Y)에 싣는다 — 소비자가 이벤트마다
             // 다른 규약을 알아야 하면 계약이 아니다.
-            ctx.Events.Emit(CoreEvents.EntitySpawned, id, p.Pos.X, p.Pos.Y)
-                .SetData("regionId", p.RegionId);
+            ctx.Events.EmitWithPositionData(CoreEvents.EntitySpawned, id, p.Pos.X, p.Pos.Y,
+                "regionId", p.RegionId);
 
             // 배치는 EntityPlacement로만 한다 — REGION_ENTERED 발행을 빠뜨리지 않기
             // 위해서다. ENTITY_SPAWNED 뒤에 오는 순서가 읽는 쪽에 자연스럽다.
@@ -108,26 +109,41 @@ namespace LivAy.World.Kernel.Commands
         {
             if (!(payload is MoveEntityPayload p))
                 return (ErrorCodes.InvalidArgs, "payload must be MoveEntityPayload");
-            if (!ctx.World.Entities.IsAlive(p.Entity))
-                return (ErrorCodes.EntityNotFound, $"entity not alive: {p.Entity}");
-            if (!ctx.World.Components.Store<Movement>().Has(p.Entity))
-                return (ErrorCodes.MissingComponent, $"Movement not on {p.Entity}");
-            if (!ctx.World.Components.Store<GridPosition>().TryGet(p.Entity, out var gp))
-                return (ErrorCodes.MissingComponent, $"GridPosition not on {p.Entity}");
-            var region = ctx.World.GetRegion(gp.RegionId);
-            if (!region.InBounds(p.Target))
-                return (ErrorCodes.OutOfBounds, $"target {p.Target} out of bounds");
-            if (region.IsBlocked(p.Target))
-                return (ErrorCodes.TileBlocked, $"target {p.Target} is blocked");
+            return ValidateMoveTarget(ctx.World, p.Entity, p.Target);
+        }
+
+        public static (string, string)? ValidateMoveTarget(WorldModel.WorldState world, EntityId entity, GridPos target)
+        {
+            if (!world.Entities.IsAlive(entity))
+                return (ErrorCodes.EntityNotFound, $"entity not alive: {entity}");
+            foreach(var store in world.Components.Ordered())
+                if(typeof(LivAy.World.Kernel.Simulation.IMovementLock).IsAssignableFrom(store.ComponentType) && store.Has(entity)
+                    && ((LivAy.World.Kernel.Simulation.IMovementLock)store.GetBoxed(entity)).MovementLocked(world.Tick))
+                    return (ErrorCodes.InvalidArgs,"상호작용이 끝난 뒤 이동할 수 있다");
+            if (!world.Components.Store<Movement>().Has(entity))
+                return (ErrorCodes.MissingComponent, $"Movement not on {entity}");
+            if (!world.Components.Store<GridPosition>().TryGet(entity, out var gp))
+                return (ErrorCodes.MissingComponent, $"GridPosition not on {entity}");
+            if (!world.Regions.TryGetValue(gp.RegionId, out var region))
+                return (ErrorCodes.RegionNotFound, "movement region no longer exists");
+            if (!region.InBounds(target))
+                return (ErrorCodes.OutOfBounds, $"target {target} out of bounds");
+            if (region.IsBlocked(target))
+                return (ErrorCodes.TileBlocked, $"target {target} is blocked");
             return null;
         }
 
         private static void ExecuteMove(CommandContext ctx, object payload, CommandResult result)
         {
             var p = (MoveEntityPayload)payload;
-            var movement = ctx.World.Components.Store<Movement>().Get(p.Entity);
+            ApplyMoveTarget(ctx.World, p.Entity, p.Target);
+        }
+
+        public static void ApplyMoveTarget(WorldModel.WorldState world, EntityId entity, GridPos target)
+        {
+            var movement = world.Components.Store<Movement>().Get(entity);
             movement.HasTarget = true;
-            movement.Target = p.Target;
+            movement.Target = target;
         }
 
         // ── destroy_entity ──

@@ -294,6 +294,55 @@
       "replannable": true,
       "implemented": true,
       "description": "좌표 없는 인물을 세울 등장 지점이 모자란다 — 조용히 (0,0)에 겹쳐 세우지 않는다"
+    },
+    {
+      "code": "AGENT_STALE_DECISION",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "개체 판단의 세계·세대·버전·유효기간 변경"
+    },
+    {
+      "code": "AGENT_CONTROL_DENIED",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "개체 제어권 없음"
+    },
+    {
+      "code": "AGENT_INBOX_FULL",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "개체 수신함 한도 초과"
+    },
+    {
+      "code": "AGENT_OUT_OF_RANGE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "개체 관측·상호작용 범위 초과"
+    },
+    {
+      "code": "VILLAGE_OUT_OF_RANGE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "실제 접근 거리 초과"
+    },
+    {
+      "code": "VILLAGE_BUSY",
+      "retryable": true,
+      "replannable": false,
+      "implemented": true,
+      "description": "상호작용 중 또는 대기시간"
+    },
+    {
+      "code": "VILLAGE_UNAVAILABLE",
+      "retryable": false,
+      "replannable": true,
+      "implemented": true,
+      "description": "재고·에너지·시설 부족"
     }
   ]
 }

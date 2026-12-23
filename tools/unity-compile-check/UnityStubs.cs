@@ -6,6 +6,8 @@ using System;
 
 namespace UnityEngine
 {
+    // Unity 6에도 같은 이름이 있다. Kernel EntityId와의 모호한 참조를 CI에서 검출한다.
+    public readonly struct EntityId { }
     public struct Vector2Int
     {
         public int x, y;
@@ -17,6 +19,11 @@ namespace UnityEngine
         public float x, y, z;
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public float sqrMagnitude => x * x + y * y + z * z;
+        public float magnitude => (float)Math.Sqrt(sqrMagnitude);
+        public static Vector3 one => new Vector3(1, 1, 1);
+        public static Vector3 zero => default;
+        public static Vector3 up => new Vector3(0, 1, 0);
+        public static Vector3 forward => new Vector3(0, 0, 1);
         public static Vector3 operator +(Vector3 a, Vector3 b) => new Vector3(a.x + b.x, a.y + b.y, a.z + b.z);
         public static Vector3 operator -(Vector3 a, Vector3 b) => new Vector3(a.x - b.x, a.y - b.y, a.z - b.z);
         public static Vector3 operator *(Vector3 a, float f) => new Vector3(a.x * f, a.y * f, a.z * f);
@@ -37,6 +44,7 @@ namespace UnityEngine
 
     public struct Rect
     {
+        public bool Contains(Vector2 point)=>false;
         public Rect(float x, float y, float w, float h) { }
     }
 
@@ -59,9 +67,34 @@ namespace UnityEngine
     public static class Mathf
     {
         public static float Clamp(float v, float min, float max) => v;
+        public static int Min(int a,int b)=>a<b ? a : b;
         public static int Max(int a, int b) => a > b ? a : b;
         public static float Max(float a, float b) => a > b ? a : b;
         public static int RoundToInt(float f) => (int)f;
+        public const float Rad2Deg = 57.29578f;
+        public static float Sin(float f) => (float)Math.Sin(f);
+        public static float Abs(float f) => Math.Abs(f);
+        public static float Atan2(float x, float y) => (float)Math.Atan2(x, y);
+    }
+
+    public struct Quaternion
+    {
+        public static Quaternion identity => default;
+        public static Quaternion Euler(float x, float y, float z) => default;
+        public static Quaternion Euler(Vector3 v) => default;
+        public static Quaternion LookRotation(Vector3 direction, Vector3 up) => default;
+        public static Quaternion operator *(Quaternion a, Quaternion b) => default;
+    }
+    public struct Ray { public Vector3 GetPoint(float distance) => default; }
+    public struct Bounds
+    {
+        public Bounds(Vector3 center,Vector3 size) { }
+        public bool IntersectRay(Ray ray, out float distance) { distance = 0; return false; }
+    }
+    public struct Plane
+    {
+        public Plane(Vector3 normal, Vector3 point) { }
+        public bool Raycast(Ray ray, out float distance) { distance = 0; return false; }
     }
 
     public enum FilterMode { Point }
@@ -73,12 +106,16 @@ namespace UnityEngine
 
     public class Object
     {
+        public static void Destroy(Object obj) { }
+        public static T Instantiate<T>(T original, Transform parent, bool worldPositionStays) where T : Object => original;
         public string name { get; set; }
         public HideFlags hideFlags { get; set; }
     }
 
     public class Texture2D : Object
     {
+        public int width => 2;
+        public int height => 2;
         public Texture2D(int w, int h, TextureFormat f, bool mip) { }
         public FilterMode filterMode { get; set; }
         public TextureWrapMode wrapMode { get; set; }
@@ -107,7 +144,11 @@ namespace UnityEngine
     public class Transform : Object
     {
         public Vector3 localPosition { get; set; }
+        public Vector3 localScale { get; set; }
         public Vector3 position { get; set; }
+        public Quaternion rotation { get; set; }
+        public Quaternion localRotation { get; set; }
+        public Transform Find(string name) => null;
         public void SetParent(Transform p, bool worldPositionStays) { }
     }
 
@@ -130,12 +171,21 @@ namespace UnityEngine
         public string tag { get; set; }
         public void SetActive(bool active) { }
         public T AddComponent<T>() where T : Component => null;
+        public T GetComponent<T>() where T : Component => null;
+        public T[] GetComponentsInChildren<T>() where T : Component => Array.Empty<T>();
+    }
+    public class MeshRenderer : Component
+    {
+        public void SetPropertyBlock(MaterialPropertyBlock block) { }
+        public bool enabled { get; set; }
+        public Bounds bounds => default;
     }
 
     public class SpriteRenderer : Component
     {
         public Sprite sprite { get; set; }
         public int sortingOrder { get; set; }
+        public bool enabled { get; set; }
     }
 
     public enum CameraClearFlags { SolidColor }
@@ -148,6 +198,20 @@ namespace UnityEngine
         public Color backgroundColor { get; set; }
         public CameraClearFlags clearFlags { get; set; }
         public Vector3 ScreenToWorldPoint(Vector3 p) => p;
+        public Ray ScreenPointToRay(Vector3 p) => default;
+    }
+    public static class Resources { public static T Load<T>(string path) where T : Object => null; }
+    public enum LightType { Directional }
+    public class Light : Behaviour
+    {
+        public LightType type;
+        public float intensity;
+        public Color color;
+    }
+    public static class RenderSettings
+    {
+        public static UnityEngine.Rendering.AmbientMode ambientMode;
+        public static Color ambientLight;
     }
 
     public class Grid : Component { public Vector3 cellSize { get; set; } }
@@ -188,6 +252,7 @@ namespace UnityEngine
 
     public class GUIStyle
     {
+        public bool wordWrap { get; set; }
         public GUIStyle() { }
         public GUIStyle(GUIStyle other) { }
         public int fontSize { get; set; }
@@ -299,4 +364,37 @@ namespace UnityEditor.SceneManagement
         public static Scene NewScene(NewSceneSetup setup, NewSceneMode mode) => default;
         public static bool SaveScene(Scene scene, string path) => true;
     }
+}
+
+namespace UnityEngine
+{
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D texture, byte[] bytes) => true;
+    }
+}
+namespace WebP
+{
+    public enum Error { Success }
+    public static class Texture2DExt
+    {
+        public static UnityEngine.Texture2D CreateTexture2DFromWebP(byte[] data, bool mipmaps,
+            bool linear, out Error error)
+        {
+            error = Error.Success;
+            return null;
+        }
+    }
+}
+
+namespace UnityEngine.Rendering
+{
+    public enum AmbientMode { Flat }
+}
+
+namespace UnityEngine
+{
+    public static class ColorUtility { public static bool TryParseHtmlString(string html,out Color color) { color=default;return true; } }
+    public class MaterialPropertyBlock { public void SetColor(string name,Color color) { } }
+    public static class Screen { public static int width=>1280;public static int height=>800; }
 }

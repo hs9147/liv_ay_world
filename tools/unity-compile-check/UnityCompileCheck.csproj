@@ -15,6 +15,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/LivAy.World.AgentRuntime/LivAy.World.AgentRuntime.csproj" />
+    <ProjectReference Include="../../plugins/LivAy.World.Plugin.EntityAgent/LivAy.World.Plugin.EntityAgent.csproj" />
     <ProjectReference Include="..\..\src\LivAy.World.Kernel\LivAy.World.Kernel.csproj" />
     <!-- Shell은 ScenePayload 타입을 알아야 파싱한다 (D-10: 수신·직렬화는 앱 셸 담당) -->
     <ProjectReference Include="..\..\plugins\LivAy.World.Plugin.StoryAdapter\LivAy.World.Plugin.StoryAdapter.csproj" />

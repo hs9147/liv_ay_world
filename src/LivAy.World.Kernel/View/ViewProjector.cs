@@ -53,10 +53,19 @@ namespace LivAy.World.Kernel.View
                 X = gp.Value.X,
                 Y = gp.Value.Y,
             };
+            var metric=Simulation.MetricSpace.Motion(world,id);
+            if(metric!=null) { dto.MetricPosition=true;dto.PositionMillimetresX=metric.PositionMillimetresX;dto.PositionMillimetresY=metric.PositionMillimetresY;dto.SpeedMillimetresPerSecond=metric.SpeedMillimetresPerSecond; }
             if (world.Components.Store<VisualRef>().TryGet(id, out var visual))
                 dto.AssetId = visual.AssetId;
             if (world.Components.Store<Tags>().TryGet(id, out var tags))
                 dto.Tags = tags.Values.ToArray();
+            foreach (var store in world.Components.Ordered())
+                if (typeof(IVisualStateSource).IsAssignableFrom(store.ComponentType) && store.Has(id))
+                { var state=((IVisualStateSource)store.GetBoxed(id)).GetVisualState(world.Tick);if(state.Length>0) { dto.VisualState=state;break; } }
+            foreach (var store in world.Components.Ordered())
+                if (typeof(IPropertyViewSource).IsAssignableFrom(store.ComponentType) && store.Has(id))
+                    foreach (var property in ((IPropertyViewSource)store.GetBoxed(id)).PublicProperties())
+                        dto.Properties[property.Key]=property.Value;
             return dto;
         }
 

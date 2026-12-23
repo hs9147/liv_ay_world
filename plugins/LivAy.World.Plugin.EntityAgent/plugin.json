@@ -1,0 +1,35 @@
+{
+  "id": "agent",
+  "version": "0.1.0",
+  "runtimeVersion": "1.x",
+  "dependencies": [],
+  "supportedSpatialModes": [
+    "grid2d"
+  ],
+  "permissions": [
+    "world.read",
+    "world.write",
+    "event.emit"
+  ],
+  "assemblyName": "LivAy.World.Plugin.EntityAgent",
+  "components": [
+    "AgentState",
+    "AgentInbox"
+  ],
+  "systems": [
+    "agent.lifecycle"
+  ],
+  "commands": [
+    "agent.apply_decision",
+    "agent.transfer_control",
+    "agent.register"
+  ],
+  "events": [
+    "agent.DECIDED",
+    "agent.PASSAGE_DECIDED",
+    "agent.MESSAGE_SENT",
+    "agent.CONTROL_CHANGED",
+    "agent.ACTION_ENDED",
+    "agent.REGISTERED"
+  ]
+}

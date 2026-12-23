@@ -34,6 +34,7 @@ namespace LivAy.World.Shell.Unity2D.Driver
 
         /// <summary>로그인한 uid. **세계 등록·소유 판정이 이 값으로 이뤄진다.**</summary>
         public string Uid => _client?.Uid;
+        public string CurrentToken => _client?.CurrentToken;
 
         private void OnDestroy() => _transport?.Dispose();
 

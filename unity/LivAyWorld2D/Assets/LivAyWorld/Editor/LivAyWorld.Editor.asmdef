@@ -2,7 +2,8 @@
   "name": "LivAyWorld.Editor",
   "rootNamespace": "LivAy.World.View.Unity2D.EditorTools",
   "references": [
-    "LivAyWorld.View"
+    "LivAyWorld.View",
+    "LivAyWorld.ShellDriver"
   ],
   "includePlatforms": [
     "Editor"
@@ -10,7 +11,9 @@
   "excludePlatforms": [],
   "allowUnsafeCode": false,
   "overrideReferences": false,
-  "precompiledReferences": [],
+  "precompiledReferences": [
+    "LivAy.World.AgentRuntime.dll"
+  ],
   "autoReferenced": true,
   "defineConstraints": [],
   "versionDefines": [],

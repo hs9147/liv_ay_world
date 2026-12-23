@@ -24,11 +24,11 @@ namespace LivAy.World.Kernel.Spatial
         public const int DefaultNodeBudget = 65_536;
 
         public static PathResult FindPath(Region region, GridPos from, GridPos to,
-            int nodeBudget = DefaultNodeBudget)
+            int nodeBudget = DefaultNodeBudget,Func<GridPos,bool>? additionalBlocked=null)
         {
             var result = new PathResult();
             if (!region.InBounds(from) || !region.InBounds(to)
-                || region.IsBlocked(from) || region.IsBlocked(to))
+                || region.IsBlocked(from) || region.IsBlocked(to) || (additionalBlocked?.Invoke(to) ?? false))
                 return result;
 
             if (from == to)
@@ -91,7 +91,7 @@ namespace LivAy.World.Kernel.Spatial
                 for (int i = 0; i < dirs.Length; i++)
                 {
                     var next = new GridPos(current.X + dirs[i].dx, current.Y + dirs[i].dy);
-                    if (!region.InBounds(next) || region.IsBlocked(next))
+                    if (!region.InBounds(next) || (region.IsBlocked(next) || (additionalBlocked?.Invoke(next) ?? false)))
                         continue;
                     int nextIdx = Index(next);
                     if (closed.Contains(nextIdx))

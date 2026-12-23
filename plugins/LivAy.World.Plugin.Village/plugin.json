@@ -1,0 +1,34 @@
+{
+  "id": "village",
+  "version": "0.1.0",
+  "runtimeVersion": "1.x",
+  "dependencies": [
+    "agent",
+    "story",
+    "town"
+  ],
+  "supportedSpatialModes": [
+    "grid2d"
+  ],
+  "permissions": [
+    "world.read",
+    "world.write",
+    "event.emit"
+  ],
+  "assemblyName": "LivAy.World.Plugin.Village",
+  "components": [
+    "PhysicalMotion",
+    "VillageCondition",
+    "VillageInventory"
+  ],
+  "systems": [
+    "village.activity"
+  ],
+  "commands": [
+    "village.interact"
+  ],
+  "events": [
+    "village.INTERACTION_STARTED",
+    "village.INTERACTION_COMPLETED"
+  ]
+}

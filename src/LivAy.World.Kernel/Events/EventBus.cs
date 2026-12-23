@@ -20,6 +20,39 @@ namespace LivAy.World.Kernel.Events
 
         private readonly WorldState _world;
         private int _tickCount;
+        /// <summary>payload 완성 직후 동기 전달. 수신자는 값만 복사하고 재사용 객체를 보관하지 않는다.</summary>
+        private Action<WorldEvent>[] _observers = Array.Empty<Action<WorldEvent>>();
+        private bool _publishing;
+        public int ObserverFailures { get; private set; }
+        public event Action<WorldEvent> Published
+        {
+            add
+            {
+                var next = new Action<WorldEvent>[_observers.Length + 1];
+                Array.Copy(_observers, next, _observers.Length);
+                next[next.Length - 1] = value; _observers = next;
+            }
+            remove
+            {
+                int index = Array.LastIndexOf(_observers, value);
+                if (index < 0) return;
+                var next = new Action<WorldEvent>[_observers.Length - 1];
+                Array.Copy(_observers, 0, next, 0, index);
+                Array.Copy(_observers, index + 1, next, index, next.Length - index);
+                _observers = next;
+            }
+        }
+
+        private void Publish(WorldEvent e)
+        {
+            _publishing = true;
+            try
+            {
+                foreach (var observer in _observers)
+                    try { observer(e); } catch (Exception) { ObserverFailures++; }
+            }
+            finally { _publishing = false; }
+        }
 
         public EventBus(WorldState world) { _world = world; }
 
@@ -27,7 +60,11 @@ namespace LivAy.World.Kernel.Events
 
         /// <summary>payload 없는 이벤트. 할당 0.</summary>
         public WorldEvent Emit(string type, EntityId? source = null)
-            => Begin(type, source);
+        {
+            var e = Begin(type, source);
+            Publish(e);
+            return e;
+        }
 
         /// <summary>
         /// 좌표를 싣는 이벤트 (ENTITY_MOVED·MOVE_BLOCKED 등). 할당 0 —
@@ -39,6 +76,7 @@ namespace LivAy.World.Kernel.Events
             e.X = x;
             e.Y = y;
             e.HasPos = true;
+            Publish(e);
             return e;
         }
 
@@ -53,6 +91,17 @@ namespace LivAy.World.Kernel.Events
             var e = Begin(type, source);
             for (int i = 0; i < data.Length; i++)
                 e.SetData(data[i].Key, data[i].Value);
+            Publish(e);
+            return e;
+        }
+
+        public WorldEvent EmitWithPositionData(string type, EntityId source, int x, int y,
+            string key, string value)
+        {
+            var e = Begin(type, source);
+            e.X = x; e.Y = y; e.HasPos = true;
+            e.SetData(key, value);
+            Publish(e);
             return e;
         }
 
@@ -64,6 +113,7 @@ namespace LivAy.World.Kernel.Events
         /// </summary>
         private WorldEvent Begin(string type, EntityId? source)
         {
+            if (_publishing) throw new InvalidOperationException("Event observers cannot emit recursively");
             _tickCount++;
             if (_tickCount > MaxEventsPerTick)
                 throw new InvalidOperationException(

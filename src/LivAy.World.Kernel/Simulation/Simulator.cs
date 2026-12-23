@@ -58,10 +58,12 @@ namespace LivAy.World.Kernel.Simulation
             _events.ResetTickBudget();
             _lastTickResults.Clear();
 
-            while (_tickQueue.Count > 0)
+            // 입력 봉인: 실행 중 제출된 입력은 다음 Tick으로 넘긴다.
+            int sealedCount = _tickQueue.Count;
+            while (sealedCount-- > 0)
             {
                 var (cmd, scope) = _tickQueue.Dequeue();
-                _lastTickResults.Add(_bus.Execute(cmd, scope));
+                _lastTickResults.Add(_bus.Execute(cmd, scope, CommandPhase.PreSystems));
             }
 
             var ctx = new SimContext(_world, _events);

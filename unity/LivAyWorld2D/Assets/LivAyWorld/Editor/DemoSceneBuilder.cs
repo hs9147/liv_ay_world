@@ -14,7 +14,12 @@ namespace LivAy.World.View.Unity2D.EditorTools
         private const string ScenePath = "Assets/Scenes/LivAyWorldDemo.unity";
 
         [MenuItem("LivAy/Create Demo Scene")]
-        public static void CreateDemoScene()
+        public static void CreateDemoScene() => BuildScene(false);
+
+        [MenuItem("LivAy/Create Entity Agent Demo")]
+        public static void CreateEntityAgentDemo() => BuildScene(true);
+
+        private static void BuildScene(bool agents)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -30,7 +35,7 @@ namespace LivAy.World.View.Unity2D.EditorTools
             // Grid + Tilemaps
             var gridGo = new GameObject("Grid");
             var grid = gridGo.AddComponent<Grid>();
-            grid.cellSize = new Vector3(ViewSpace.TileSize, ViewSpace.TileSize, 0f);
+            grid.cellSize = new Vector3(ViewSpace.TileSize, ViewSpace.TileSize, 0f)*(agents ? 2f : 1f);
 
             var ground = CreateTilemap(gridGo.transform, "Ground", 0);
             var blocked = CreateTilemap(gridGo.transform, "Blocked", 1);
@@ -44,6 +49,13 @@ namespace LivAy.World.View.Unity2D.EditorTools
             root.GroundTilemap = ground;
             root.BlockedTilemap = blocked;
             root.EntityRoot = entityRoot.transform;
+            if (agents)
+            {
+                root.Width = 48; root.Height = 36;root.CellSize=2f;
+                var driver = worldGo.AddComponent<LivAy.World.Shell.Unity2D.Driver.EntityAgentDriver>();
+                driver.DemoVillage = true; driver.TownScale = true;
+                worldGo.AddComponent<LivAy.World.Shell.Unity2D.Driver.TownObjectInspector>();
+            }
 
             var router = worldGo.AddComponent<InputRouter>();
             router.ViewCamera = camera;
@@ -55,10 +67,11 @@ namespace LivAy.World.View.Unity2D.EditorTools
             rig.Root = root;
 
             System.IO.Directory.CreateDirectory("Assets/Scenes");
-            EditorSceneManager.SaveScene(scene, ScenePath);
+            string path = agents ? "Assets/Scenes/LivAyEntityAgents.unity" : ScenePath;
+            EditorSceneManager.SaveScene(scene, path);
             AssetDatabase.Refresh();
 
-            Debug.Log($"[LivAy] 데모 씬 생성 완료: {ScenePath} — Play 버튼으로 실행하세요.");
+            Debug.Log($"[LivAy] 데모 씬 생성 완료: {path} — Play 버튼으로 실행하세요.");
         }
 
         private static Tilemap CreateTilemap(Transform parent, string name, int sortingOrder)

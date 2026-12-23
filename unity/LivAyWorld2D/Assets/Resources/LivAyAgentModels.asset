@@ -1,0 +1,51 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f655c5af796749ce81e5621809e1771f, type: 3}
+  m_Name: LivAyAgentModels
+  m_EditorClassIdentifier: LivAyWorld.View::LivAy.World.View.Unity2D.ModelAssetProfile
+  Entries:
+  - AssetId: guard
+    Tag: guard
+    Prefab: {fileID: 2131370649145060670, guid: 0fd12467690dd414c838a65e9e9dc020, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: 0, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}
+  - AssetId: character.guard_01
+    Tag: 
+    Prefab: {fileID: 2131370649145060670, guid: 0fd12467690dd414c838a65e9e9dc020, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: 0, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}
+  - AssetId: gate
+    Tag: gate
+    Prefab: {fileID: 2934689699504117760, guid: 010849ad0d8434251af67d18066a86c1, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: -90, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}
+  - AssetId: resident
+    Tag: resident
+    Prefab: {fileID: 7236599234528118267, guid: d6eb0c70bbd8d43b0b7c7a24c3860d8d, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: 0, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}
+  - AssetId: character.villager_01
+    Tag: civilian
+    Prefab: {fileID: 7236599234528118267, guid: d6eb0c70bbd8d43b0b7c7a24c3860d8d, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: 0, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}
+  - AssetId: 
+    Tag: npc
+    Prefab: {fileID: 7236599234528118267, guid: d6eb0c70bbd8d43b0b7c7a24c3860d8d, type: 3}
+    Scale: {x: 1, y: 1, z: 1}
+    EulerOffset: {x: 0, y: 0, z: 0}
+    PositionOffset: {x: 0, y: 0, z: 0}

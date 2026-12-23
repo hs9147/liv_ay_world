@@ -1,0 +1,172 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AgentRegistration portable payload v1",
+  "type": "object",
+  "properties": {
+    "LogicalId": {
+      "type": "string"
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "dormant",
+        "guard",
+        "resident",
+        "gate"
+      ]
+    },
+    "PolicyVersion": {
+      "type": "string",
+      "const": "rules/1"
+    },
+    "Controller": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "player",
+        "story",
+        "disabled"
+      ]
+    },
+    "ControllerId": {
+      "type": "string"
+    },
+    "ControlRevision": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LeaseUntilTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "DecisionRevision": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LastDecisionId": {
+      "type": "string"
+    },
+    "LastFingerprint": {
+      "type": "string"
+    },
+    "NextDecisionTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LastDecisionTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "DecisionInterval": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "SenseRadius": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Goal": {
+      "type": "string"
+    },
+    "Reason": {
+      "type": "string"
+    },
+    "LastOutcome": {
+      "type": "string"
+    },
+    "FailureCount": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "HomeX": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "HomeY": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "DestinationX": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "DestinationY": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Partner": {
+      "type": "string"
+    },
+    "GateAllowsPassage": {
+      "type": "string",
+      "enum": [
+        "0",
+        "1"
+      ]
+    },
+    "ReservedBy": {
+      "type": "string"
+    },
+    "ReservedUntilTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "LastObservedRevision": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "ActionDeadlineTick": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Action": {
+      "type": "string"
+    },
+    "Memory": {
+      "type": "string"
+    },
+    "entity": {
+      "type": "string",
+      "pattern": "^e[0-9]+g[0-9]+$"
+    },
+    "OutcomeRevision": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    }
+  },
+  "required": [
+    "LogicalId",
+    "Role",
+    "PolicyVersion",
+    "Controller",
+    "ControllerId",
+    "ControlRevision",
+    "LeaseUntilTick",
+    "DecisionRevision",
+    "LastDecisionId",
+    "LastFingerprint",
+    "NextDecisionTick",
+    "LastDecisionTick",
+    "DecisionInterval",
+    "SenseRadius",
+    "Goal",
+    "Reason",
+    "LastOutcome",
+    "FailureCount",
+    "HomeX",
+    "HomeY",
+    "DestinationX",
+    "DestinationY",
+    "Partner",
+    "GateAllowsPassage",
+    "ReservedBy",
+    "ReservedUntilTick",
+    "LastObservedRevision",
+    "ActionDeadlineTick",
+    "Action",
+    "Memory",
+    "entity",
+    "OutcomeRevision"
+  ],
+  "additionalProperties": false
+}

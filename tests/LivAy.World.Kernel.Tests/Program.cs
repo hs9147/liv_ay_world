@@ -9,10 +9,26 @@ using LivAy.World.View.Headless;
 
 namespace LivAy.World.Kernel.Tests;
 
-public static class Program
+public static partial class Program
 {
     private static readonly (string Name, Action Test)[] Tests =
     {
+        ("개체 Agent: 자율 통행·거절·독립 목표", EntityAgentsVillage),
+        ("마을: 전체 연결·장애물 우회·사용자 이동 재생", TownNavigation),
+        ("주민: Liv-Ay 속성·관계·독립 일과·보존·공개 범위", TownPopulationProfiles),
+        ("실측 단위: 미터·초 속도·경로·중간 저장", MetricMotionTiming),
+        ("상호작용: 거리·주체·소요 시간·효과·거래 보존", VillageInteractionRules),
+        ("상호작용: 재고 경합·제어 변경·재생", VillageInteractionReplay),
+        ("개체 Agent: 기존 개체 자동 등록·퇴장·등록 재생", EntityAgentsRegistration),
+        ("개체 Agent: 주체·몸체·Core 쓰기·제어권 게이트", EntityAgentsPermissions),
+        ("개체 Agent: 멱등·세대·epoch·응답 만료", EntityAgentsLifetime),
+        ("개체 Agent: 정책 실패 격리·관측 범위·스케줄 예산", EntityAgentsIsolation),
+        ("개체 Agent: 수신함 한도·예약 경합·지연 배송", EntityAgentsMessages),
+        ("개체 Agent: Snapshot·지속 실행·디스크 재생", EntityAgentsPersistence),
+        ("개체 Agent: 공개 스키마·portable 필드 계약", EntityAgentsSchemas),
+        ("개체 3D: 논리 문 상태 투영·만료·권위 상태 불변", EntityModelVisualProjection),
+        ("명령 로그: Pre/Post 혼합 재생·구버전 호환", EntityAgentsPhasedReplay),
+        ("이벤트: payload 완료 관측·링버퍼 초과 전달", EntityAgentsEventObservation),
         ("Fx 산술·비교", FxArithmetic),
         ("Pcg32 결정론·스트림 분리", PcgDeterminism),
         ("EntityAllocator 재사용·세대", AllocatorReuse),
@@ -76,6 +92,7 @@ public static class Program
         ("생각: 상한이 끝내고, 늦게 온 응답은 조용하다", ThinkingCap),
         ("배치: 좌표 없는 인물은 저작된 등장 지점에 선다", SpawnPointPlacement),
         ("원격 장면: 서버가 만든 장면을 받아 적용한다 (D-10)", RemoteScene),
+        ("실시간 이미지: 중복 과금 방지·실패 보존·세션 격리", SceneImageGeneration),
         ("재생: Plugin 있는 세계가 처음으로 재생된다 (성공 기준 6)", ReplayWithPlugins),
         ("소멸: 하역→부활 왕복·방문자 미복귀 (R-13 둘째 경로)", UnloadRevive),
         ("분기: 한 세계에서 동시 다중 분기 — 편집자끼리 막지 않는다", ConcurrentBranches),
@@ -355,6 +372,7 @@ public static class Program
         foreach (var owner in new[]
         {
             typeof(ErrorCodes),
+            typeof(LivAy.World.Plugin.EntityAgent.AgentErrors),
             typeof(LivAy.World.Plugin.StoryAdapter.StoryErrors),
             typeof(LivAy.World.Plugin.Interaction.InteractionErrors),
         })
@@ -1902,6 +1920,10 @@ public static class Program
                 new LivAy.World.Plugin.Interaction.InteractionPlugin()),
             ("plugins/LivAy.World.Plugin.StoryAdapter",
                 new LivAy.World.Plugin.StoryAdapter.StoryAdapterPlugin()),
+            ("plugins/LivAy.World.Plugin.Village", new LivAy.World.Plugin.Village.VillagePlugin()),
+            ("plugins/LivAy.World.Plugin.Town", new LivAy.World.Plugin.Town.TownPlugin()),
+            ("plugins/LivAy.World.Plugin.EntityAgent",
+                new LivAy.World.Plugin.EntityAgent.EntityAgentPlugin()),
         })
         {
             var json = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
@@ -3614,6 +3636,54 @@ public static class Program
     /// 인물이 둘이 되고 감정이 두 번 덮이며, Edit 모드에서 전진해 버리면 그 장면이 영영
     /// 유실된다. 장면이 자산에서 오느냐 망에서 오느냐만 다르지 규칙은 같아야 한다.
     /// </summary>
+    private sealed class FakeSceneImageTransport : LivAy.World.Shell.Unity2D.ISceneImageTransport
+    {
+        public readonly List<string> Requests = new();
+        public TaskCompletionSource<string> Pending = new();
+        public Task<string> GenerateAsync(string body)
+        {
+            Requests.Add(body);
+            return Pending.Task;
+        }
+    }
+
+    private static void SceneImageGeneration()
+    {
+        var transport = new FakeSceneImageTransport();
+        var source = new LivAy.World.Shell.Unity2D.SceneImageSource(transport);
+        var first = source.GenerateAsync("session\"1", "scene\n1", "anime");
+        var duplicate = source.GenerateAsync("session\"1", "scene\n1", "realistic");
+        True(ReferenceEquals(first, duplicate), "진행 중 요청을 공유한다");
+        Eq(1, transport.Requests.Count, "중복 유료 요청 없음");
+        var sent = System.Text.Json.Nodes.JsonNode.Parse(transport.Requests[0])!;
+        Eq("session\"1", (string?)sent["session_id"], "JSON 문자열 이스케이프");
+        Eq("scene\n1", (string?)sent["scene_id"], "실제 장면 id 전송");
+        Eq("anime", (string?)sent["style"], "첫 요청 화풍 유지");
+        transport.Pending.SetResult("{\"image_url\":\"https://example.com/scene.webp\"}");
+        Eq("https://example.com/scene.webp", first.GetAwaiter().GetResult(), "생성 URL 해석");
+        True(ReferenceEquals(first, source.GenerateAsync("session\"1", "scene\n1", "anime")),
+            "다운로드 실패·장면 재방문 시 URL 재사용");
+        Eq(1, transport.Requests.Count, "완료 후에도 재과금 없음");
+
+        transport.Pending = new();
+        var failed = source.GenerateAsync("session-2", "scene\n1", "anime");
+        Eq(2, transport.Requests.Count, "다른 세션의 같은 장면은 분리한다");
+        transport.Pending.SetException(new TimeoutException("서버 완료 여부 불명"));
+        try { failed.GetAwaiter().GetResult(); throw new Exception("실패가 필요하다"); }
+        catch (TimeoutException) { }
+        True(ReferenceEquals(failed, source.GenerateAsync("session-2", "scene\n1", "anime")),
+            "불명확한 실패도 자동 유료 재시도하지 않는다");
+        Eq(2, transport.Requests.Count, "실패 후 추가 요청 없음");
+
+        transport.Pending = new();
+        var invalid = source.GenerateAsync("session-2", "scene-2", "anime");
+        transport.Pending.SetResult("{\"image_url\":\"http://example.com/insecure.webp\"}");
+        bool rejected = false;
+        try { invalid.GetAwaiter().GetResult(); }
+        catch (FormatException) { rejected = true; }
+        True(rejected, "HTTPS가 아닌 이미지 URL 거절");
+    }
+
     private static void RemoteScene()
     {
         string root = FindRepoRoot();

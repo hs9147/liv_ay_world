@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VillageInventory Plugin Component v1",
+  "type": "object",
+  "properties": {
+    "Coins": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Grain": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Bread": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "Wood": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    },
+    "ServiceCount": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$"
+    }
+  },
+  "required": [
+    "Coins",
+    "Grain",
+    "Bread",
+    "Wood",
+    "ServiceCount"
+  ],
+  "additionalProperties": false
+}

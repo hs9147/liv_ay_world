@@ -45,9 +45,9 @@ namespace LivAy.World.Kernel.WorldModel
                 return;
 
             if (from != null)
-                events.Emit(CoreEvents.RegionExited, id).SetData("regionId", from);
-            events.Emit(CoreEvents.RegionEntered, id, pos.X, pos.Y)
-                .SetData("regionId", regionId);
+                events.EmitWithData(CoreEvents.RegionExited, id, ("regionId", from));
+            events.EmitWithPositionData(CoreEvents.RegionEntered, id, pos.X, pos.Y,
+                "regionId", regionId);
         }
     }
 }
